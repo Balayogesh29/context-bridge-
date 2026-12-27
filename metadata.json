@@ -1,6 +1,0 @@
-{
-  "name": "ContextBridge",
-  "description": "Local-first multi-LLM workspace with shared memory, side-by-side model comparison, privacy routing, and local API key management.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
