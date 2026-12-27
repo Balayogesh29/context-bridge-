@@ -1,0 +1,99 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+    /* Light Theme: Pale lavender (#F4F0FC) with deep violet accent (#5B3FD6) */
+    --bg-canvas: #F4F0FC;
+    --bg-sidebar: #FAF8FE;
+    --bg-surface: #FFFFFF;
+    --bg-surface-alt: #EFE9FA;
+    --bg-input: #FFFFFF;
+    --border-subtle: #E2DAF2;
+    --border-strong: #CEC0EB;
+    --text-primary: #171226;
+    --text-secondary: #585070;
+    --text-muted: #7B7394;
+    --accent-primary: #5B3FD6;
+    --accent-primary-hover: #4C32BE;
+    --accent-primary-fg: #FFFFFF;
+    --accent-soft: #E8E0FA;
+    --accent-soft-fg: #482FC2;
+    --mint-dot: #20C997;
+  }
+
+  .dark {
+    /* Dark Theme: Near-black (#0C0912) with soft violet accent (#A58BFF) */
+    --bg-canvas: #0C0912;
+    --bg-sidebar: #110D1A;
+    --bg-surface: #161121;
+    --bg-surface-alt: #1E172C;
+    --bg-input: #120E1B;
+    --border-subtle: #28203A;
+    --border-strong: #3C3057;
+    --text-primary: #F3F0FA;
+    --text-secondary: #B4ABC9;
+    --text-muted: #827999;
+    --accent-primary: #A58BFF;
+    --accent-primary-hover: #B8A3FF;
+    --accent-primary-fg: #0C0912;
+    --accent-soft: rgba(165, 139, 255, 0.16);
+    --accent-soft-fg: #C5B3FF;
+    --mint-dot: #4AE3B5;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+  }
+
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    margin: 0;
+  }
+
+  code, pre, .font-mono {
+    font-family: var(--font-mono);
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
+  }
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

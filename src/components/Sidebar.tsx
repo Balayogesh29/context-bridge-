@@ -1,0 +1,340 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Columns2,
+  Database,
+  Info,
+  KeyRound,
+  Keyboard,
+  LayoutGrid,
+  Plus,
+  Search,
+  Settings,
+  ShieldCheck,
+  SunMoon,
+  X,
+} from 'lucide-react';
+import {
+  AppView,
+  ChatThread,
+  ProviderConfig,
+  ProviderId,
+  SettingsSubSection,
+} from '../types';
+import { ContextBridgeLogo } from './ProviderBadge';
+
+interface SidebarProps {
+  activeView: AppView;
+  onSelectView: (view: AppView) => void;
+  threads: ChatThread[];
+  activeThreadId: string;
+  onSelectThread: (threadId: string) => void;
+  onNewChat: () => void;
+  providers: Record<ProviderId, ProviderConfig>;
+  onOpenSettingsSection: (section: SettingsSubSection) => void;
+  mobileOpen: boolean;
+  onCloseMobile: () => void;
+}
+
+export const Sidebar: React.FC<SidebarProps> = ({
+  activeView,
+  onSelectView,
+  threads,
+  activeThreadId,
+  onSelectThread,
+  onNewChat,
+  providers,
+  onOpenSettingsSection,
+  mobileOpen,
+  onCloseMobile,
+}) => {
+  const [chatSearch, setChatSearch] = useState('');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    if (menuOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [menuOpen]);
+
+  const filteredThreads = threads.filter((t) =>
+    t.title.toLowerCase().includes(chatSearch.trim().toLowerCase())
+  );
+
+  const navItems: { id: AppView; label: string; icon: React.ReactNode }[] = [
+    {
+      id: 'dashboard',
+      label: 'Dashboard',
+      icon: <LayoutGrid className="w-4 h-4 shrink-0" />,
+    },
+    {
+      id: 'comparison',
+      label: 'Comparison',
+      icon: <Columns2 className="w-4 h-4 shrink-0" />,
+    },
+    {
+      id: 'memory',
+      label: 'Local memory',
+      icon: <Database className="w-4 h-4 shrink-0" />,
+    },
+    {
+      id: 'privacy',
+      label: 'Privacy routing',
+      icon: <ShieldCheck className="w-4 h-4 shrink-0" />,
+    },
+    {
+      id: 'api-settings',
+      label: 'API settings',
+      icon: <KeyRound className="w-4 h-4 shrink-0" />,
+    },
+  ];
+
+  const handleSettingsItem = (section: SettingsSubSection) => {
+    setMenuOpen(false);
+    onOpenSettingsSection(section);
+  };
+
+  const sidebarBody = (
+    <aside className="w-[260px] h-full flex flex-col bg-[var(--bg-sidebar)] border-r border-[var(--border-subtle)] select-none">
+      {/* Brand header */}
+      <div className="px-4 pt-4 pb-3 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            onSelectView('dashboard');
+            onCloseMobile();
+          }}
+          className="flex items-center gap-2.5 text-left rounded-lg focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)]"
+        >
+          <ContextBridgeLogo className="w-8 h-8" />
+          <div className="min-w-0">
+            <div className="text-[15px] font-semibold tracking-tight text-[var(--text-primary)] leading-tight whitespace-nowrap">
+              ContextBridge
+            </div>
+            <div className="text-[10px] font-medium tracking-wider uppercase text-[var(--text-muted)] whitespace-nowrap">
+              Local-first memory
+            </div>
+          </div>
+        </button>
+        <button
+          type="button"
+          onClick={onCloseMobile}
+          className="lg:hidden p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-alt)]"
+          aria-label="Close sidebar"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* Primary New Chat CTA */}
+      <div className="px-3.5 pb-3">
+        <button
+          type="button"
+          onClick={() => {
+            onNewChat();
+            onCloseMobile();
+          }}
+          className="w-full py-2.5 px-4 rounded-xl font-semibold text-sm flex items-center justify-center gap-2 bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-[var(--accent-primary-fg)] transition-colors duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-primary)]"
+        >
+          <Plus className="w-4 h-4 shrink-0" />
+          <span>New chat</span>
+        </button>
+      </div>
+
+      {/* Navigation */}
+      <nav className="px-3 space-y-0.5" aria-label="Primary navigation">
+        {navItems.map((item) => {
+          const isActive = activeView === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                onSelectView(item.id);
+                onCloseMobile();
+              }}
+              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap ${
+                isActive
+                  ? 'bg-[var(--accent-soft)] text-[var(--accent-soft-fg)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-alt)]'
+              }`}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Recent Chats Section */}
+      <div className="mt-5 px-3.5 flex-1 min-h-0 flex flex-col">
+        <div className="flex items-center justify-between mb-2 px-1">
+          <span className="text-[11px] font-semibold tracking-wider uppercase text-[var(--text-muted)]">
+            Recent chats
+          </span>
+          <span className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
+            {threads.length}
+          </span>
+        </div>
+
+        {/* Search input */}
+        <div className="relative mb-2.5">
+          <Search
+            className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+            aria-hidden="true"
+          />
+          <input
+            type="text"
+            value={chatSearch}
+            onChange={(e) => setChatSearch(e.target.value)}
+            placeholder="Search chat history"
+            aria-label="Search chat history"
+            className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] transition-colors"
+          />
+        </div>
+
+        {/* Chat list */}
+        <div className="flex-1 overflow-y-auto space-y-1 pr-0.5 pb-2">
+          {filteredThreads.length === 0 ? (
+            <div className="px-2 py-4 text-xs text-[var(--text-muted)] text-center">
+              No matching threads
+            </div>
+          ) : (
+            filteredThreads.map((thread) => {
+              const isSelected =
+                activeView === 'chat' && activeThreadId === thread.id;
+              const provider = providers[thread.activeProviderId];
+              return (
+                <button
+                  key={thread.id}
+                  type="button"
+                  onClick={() => {
+                    onSelectThread(thread.id);
+                    onCloseMobile();
+                  }}
+                  className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left text-[13px] transition-colors duration-150 cursor-pointer ${
+                    isSelected
+                      ? 'bg-[var(--accent-soft)] text-[var(--text-primary)] font-medium border border-[var(--border-strong)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-alt)] border border-transparent'
+                  }`}
+                >
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{ backgroundColor: provider?.dotColor ?? '#A58BFF' }}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate flex-1">{thread.title}</span>
+                </button>
+              );
+            })
+          )}
+        </div>
+      </div>
+
+      {/* Bottom-left Settings corner & popover menu */}
+      <div
+        className="p-3 border-t border-[var(--border-subtle)] relative"
+        ref={menuRef}
+      >
+        {menuOpen && (
+          <div
+            role="menu"
+            aria-label="Settings corner menu"
+            className="absolute bottom-full left-3 right-3 mb-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-lg py-1.5 z-50"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => handleSettingsItem('api-keys')}
+              className="w-full px-3 py-2 text-left text-sm flex items-center gap-2.5 text-[var(--text-primary)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent-soft-fg)] transition-colors cursor-pointer"
+            >
+              <KeyRound className="w-4 h-4 shrink-0" />
+              <span>API keys</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => handleSettingsItem('privacy')}
+              className="w-full px-3 py-2 text-left text-sm flex items-center gap-2.5 text-[var(--text-primary)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent-soft-fg)] transition-colors cursor-pointer"
+            >
+              <ShieldCheck className="w-4 h-4 shrink-0" />
+              <span>Privacy routing</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => handleSettingsItem('appearance')}
+              className="w-full px-3 py-2 text-left text-sm flex items-center gap-2.5 text-[var(--text-primary)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent-soft-fg)] transition-colors cursor-pointer"
+            >
+              <SunMoon className="w-4 h-4 shrink-0" />
+              <span>Appearance</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => handleSettingsItem('shortcuts')}
+              className="w-full px-3 py-2 text-left text-sm flex items-center gap-2.5 text-[var(--text-primary)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent-soft-fg)] transition-colors cursor-pointer"
+            >
+              <Keyboard className="w-4 h-4 shrink-0" />
+              <span>Keyboard shortcuts</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => handleSettingsItem('about')}
+              className="w-full px-3 py-2 text-left text-sm flex items-center gap-2.5 text-[var(--text-primary)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent-soft-fg)] transition-colors cursor-pointer"
+            >
+              <Info className="w-4 h-4 shrink-0" />
+              <span>About</span>
+            </button>
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={() => setMenuOpen((prev) => !prev)}
+          aria-expanded={menuOpen}
+          className="w-full flex items-center gap-2.5 p-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] transition-colors cursor-pointer text-left"
+        >
+          <span className="w-8 h-8 rounded-full bg-[var(--accent-soft)] text-[var(--accent-soft-fg)] font-semibold text-xs flex items-center justify-center shrink-0">
+            L
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
+              Local profile
+            </div>
+            <div className="text-[11px] text-[var(--text-muted)] truncate">
+              Settings and API keys
+            </div>
+          </div>
+          <Settings className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+        </button>
+      </div>
+    </aside>
+  );
+
+  return (
+    <>
+      {/* Desktop persistent sidebar */}
+      <div className="hidden lg:block h-full shrink-0">{sidebarBody}</div>
+
+      {/* Mobile slide-over sidebar */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div
+            className="fixed inset-0 bg-black/50 backdrop-blur-[2px]"
+            onClick={onCloseMobile}
+            aria-hidden="true"
+          />
+          <div className="relative z-10 h-full">{sidebarBody}</div>
+        </div>
+      )}
+    </>
+  );
+};
