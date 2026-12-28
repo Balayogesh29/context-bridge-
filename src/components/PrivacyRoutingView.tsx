@@ -1,10 +1,52 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Lock, ShieldCheck } from 'lucide-react';
+import * as api from '../api';
+import { PrivacySettings } from '../types';
 
 export const PrivacyRoutingView: React.FC = () => {
-  const [strictLocalMode, setStrictLocalMode] = useState(false);
-  const [stripIdentifiers, setStripIdentifiers] = useState(true);
-  const [requireApproval, setRequireApproval] = useState(true);
+  const [settings, setSettings] = useState<PrivacySettings>({
+    strictLocalMode: false,
+    stripIdentifiers: true,
+    requireApproval: true,
+  });
+  const controllersRef = useRef<Set<AbortController>>(new Set());
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api
+      .getPrivacySettings(controller.signal)
+      .then((loaded) => {
+        if (!controller.signal.aborted) setSettings(loaded);
+      })
+      .catch((err) => {
+        if (!api.isAbortError(err)) throw err;
+      });
+    return () => {
+      controller.abort();
+      controllersRef.current.forEach((c) => c.abort());
+      controllersRef.current.clear();
+    };
+  }, []);
+
+  const toggleSetting = (key: keyof PrivacySettings) => {
+    const nextValue = !settings[key];
+    setSettings((prev) => ({ ...prev, [key]: nextValue }));
+    const controller = new AbortController();
+    controllersRef.current.add(controller);
+    void api
+      .updatePrivacySettings({ [key]: nextValue }, controller.signal)
+      .then((updated) => {
+        if (!controller.signal.aborted) setSettings(updated);
+      })
+      .catch((err) => {
+        if (!api.isAbortError(err)) throw err;
+      })
+      .finally(() => {
+        controllersRef.current.delete(controller);
+      });
+  };
+
+  const { strictLocalMode, stripIdentifiers, requireApproval } = settings;
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
@@ -84,7 +126,8 @@ export const PrivacyRoutingView: React.FC = () => {
             type="button"
             role="switch"
             aria-checked={strictLocalMode}
-            onClick={() => setStrictLocalMode((prev) => !prev)}
+            aria-label="Strict local-only mode"
+            onClick={() => toggleSetting('strictLocalMode')}
             className={`w-11 h-6 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 ${
               strictLocalMode
                 ? 'bg-[var(--accent-primary)]'
@@ -114,7 +157,8 @@ export const PrivacyRoutingView: React.FC = () => {
             type="button"
             role="switch"
             aria-checked={stripIdentifiers}
-            onClick={() => setStripIdentifiers((prev) => !prev)}
+            aria-label="Redact local paths and emails before cloud calls"
+            onClick={() => toggleSetting('stripIdentifiers')}
             className={`w-11 h-6 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 ${
               stripIdentifiers
                 ? 'bg-[var(--accent-primary)]'
@@ -143,7 +187,8 @@ export const PrivacyRoutingView: React.FC = () => {
             type="button"
             role="switch"
             aria-checked={requireApproval}
-            onClick={() => setRequireApproval((prev) => !prev)}
+            aria-label="Require approval before saving new memories"
+            onClick={() => toggleSetting('requireApproval')}
             className={`w-11 h-6 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 ${
               requireApproval
                 ? 'bg-[var(--accent-primary)]'

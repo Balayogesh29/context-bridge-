@@ -15,7 +15,8 @@ export const INITIAL_PROVIDERS: Record<ProviderId, ProviderConfig> = {
     subtitle: 'Free key from Google AI Studio',
     modalSubtitle: 'Multimodal and fast reasoning via Google AI Studio',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
-    apiKey: 'AIzaSyD9x8K2mPqL7vR4tN6wJ1cB5fH3z',
+    hasKey: true,
+    maskedKey: 'AIza••••fH3z',
     requiresKey: true,
     selectedModel: 'gemini-3.8-flash',
     availableModels: [
@@ -40,7 +41,8 @@ export const INITIAL_PROVIDERS: Record<ProviderId, ProviderConfig> = {
     subtitle: 'Very fast open models',
     modalSubtitle: 'Low-latency inference on open-weight models',
     baseUrl: 'https://api.groq.com/openai/v1',
-    apiKey: 'gsk_9kLp2mN7xR4vQ8wJ3cB6fH1zT5yA8dE2',
+    hasKey: true,
+    maskedKey: 'gsk_••••8dE2',
     requiresKey: true,
     selectedModel: 'openai/gpt-oss-120b',
     availableModels: [
@@ -65,7 +67,8 @@ export const INITIAL_PROVIDERS: Record<ProviderId, ProviderConfig> = {
     subtitle: 'Chat and embeddings',
     modalSubtitle: 'European frontier chat and embedding endpoints',
     baseUrl: 'https://api.mistral.ai/v1',
-    apiKey: 'msk_7vR4tN6wJ1cB5fH3z9kLp2mN7xR4vQ8',
+    hasKey: true,
+    maskedKey: 'msk_••••R4vQ8',
     requiresKey: true,
     selectedModel: 'mistral-large-latest',
     availableModels: [
@@ -90,7 +93,7 @@ export const INITIAL_PROVIDERS: Record<ProviderId, ProviderConfig> = {
     subtitle: 'Many models behind one key',
     modalSubtitle: 'Unified gateway across open and commercial models',
     baseUrl: 'https://openrouter.ai/api/v1',
-    apiKey: '',
+    hasKey: false,
     requiresKey: true,
     selectedModel: '',
     availableModels: [
@@ -115,7 +118,7 @@ export const INITIAL_PROVIDERS: Record<ProviderId, ProviderConfig> = {
     subtitle: 'Open models, free developer access',
     modalSubtitle: 'Open models through an OpenAI-compatible API',
     baseUrl: 'https://integrate.api.nvidia.com/v1',
-    apiKey: '',
+    hasKey: false,
     requiresKey: true,
     selectedModel: '',
     availableModels: [
@@ -140,7 +143,7 @@ export const INITIAL_PROVIDERS: Record<ProviderId, ProviderConfig> = {
     subtitle: 'Runs on this PC, no key needed',
     modalSubtitle: '100% offline local inference on your workstation',
     baseUrl: 'http://localhost:11434/v1',
-    apiKey: '',
+    hasKey: false,
     requiresKey: false,
     selectedModel: 'llama3.2',
     availableModels: ['llama3.2', 'qwen2.5-coder:14b', 'mistral:7b'],
@@ -156,15 +159,6 @@ export const INITIAL_PROVIDERS: Record<ProviderId, ProviderConfig> = {
   },
 };
 
-export const PROVIDER_ORDER: ProviderId[] = [
-  'gemini',
-  'groq',
-  'mistral',
-  'openrouter',
-  'nvidia',
-  'ollama',
-];
-
 export const INITIAL_MEMORIES: MemoryItem[] = [
   {
     id: 'mem-1',
@@ -173,7 +167,9 @@ export const INITIAL_MEMORIES: MemoryItem[] = [
     category: 'Project',
     privacyLevel: 'cloud-allowed',
     sourceThread: 'Shared memory across LLMs',
+    sourceThreadId: 'thread-shared-memory',
     updatedAt: 'Today, 09:14',
+    createdAt: '2026-12-27T09:14:00.000Z',
     attached: true,
   },
   {
@@ -183,7 +179,9 @@ export const INITIAL_MEMORIES: MemoryItem[] = [
     category: 'Preference',
     privacyLevel: 'cloud-allowed',
     sourceThread: 'Gemini - Code refactoring',
+    sourceThreadId: 'thread-gemini-refactor',
     updatedAt: 'Yesterday, 18:42',
+    createdAt: '2026-12-26T18:42:00.000Z',
     attached: true,
   },
   {
@@ -193,7 +191,9 @@ export const INITIAL_MEMORIES: MemoryItem[] = [
     category: 'Privacy',
     privacyLevel: 'local-only',
     sourceThread: 'Ollama - Local sandbox',
+    sourceThreadId: 'thread-ollama-sandbox',
     updatedAt: 'Dec 15, 21:05',
+    createdAt: '2026-12-15T21:05:00.000Z',
     attached: true,
   },
   {
@@ -203,7 +203,9 @@ export const INITIAL_MEMORIES: MemoryItem[] = [
     category: 'Project',
     privacyLevel: 'redacted',
     sourceThread: 'Shared memory across LLMs',
+    sourceThreadId: 'thread-shared-memory',
     updatedAt: 'Dec 14, 14:20',
+    createdAt: '2026-12-14T14:20:00.000Z',
     attached: false,
   },
 ];
@@ -323,6 +325,7 @@ export const INITIAL_THREADS: ChatThread[] = [
     activeProviderId: 'groq',
     privacyMode: 'cloud-allowed',
     updatedAt: 'Just now',
+    createdAt: '2026-12-27T09:14:00.000Z',
     messages: [
       {
         id: 'msg-1',
@@ -330,6 +333,7 @@ export const INITIAL_THREADS: ChatThread[] = [
         content:
           'How can a local-first app keep one shared memory across different LLMs?',
         timestamp: '09:12',
+        createdAt: '2026-12-27T09:14:00.000Z',
       },
       {
         id: 'msg-2',
@@ -340,6 +344,7 @@ export const INITIAL_THREADS: ChatThread[] = [
         content:
           'Store memories in a local database and tag each one with a privacy level. Before any call, search the store and attach only the entries that model is allowed to see.',
         timestamp: '09:12',
+        createdAt: '2026-12-27T09:14:00.000Z',
       },
       {
         id: 'msg-3',
@@ -349,12 +354,14 @@ export const INITIAL_THREADS: ChatThread[] = [
         carriedMemoriesCount: 3,
         content: 'Switched to Groq: 2 messages and 3 memories carried over',
         timestamp: '09:13',
+        createdAt: '2026-12-27T09:14:00.000Z',
       },
       {
         id: 'msg-4',
         type: 'user',
         content: 'Good. Which tables do I need in SQLite for this?',
         timestamp: '09:14',
+        createdAt: '2026-12-27T09:14:00.000Z',
       },
       {
         id: 'msg-5',
@@ -380,6 +387,7 @@ export const INITIAL_THREADS: ChatThread[] = [
           'Windows, local-first',
         ],
         timestamp: '09:14',
+        createdAt: '2026-12-27T09:14:00.000Z',
       },
     ],
   },
@@ -389,6 +397,7 @@ export const INITIAL_THREADS: ChatThread[] = [
     activeProviderId: 'gemini',
     privacyMode: 'cloud-allowed',
     updatedAt: 'Yesterday',
+    createdAt: '2026-12-27T09:14:00.000Z',
     messages: [
       {
         id: 'g-1',
@@ -396,6 +405,7 @@ export const INITIAL_THREADS: ChatThread[] = [
         content:
           'Refactor our Windows credential vault wrapper so no raw secret ever touches SQLite.',
         timestamp: 'Yesterday',
+        createdAt: '2026-12-27T09:14:00.000Z',
       },
       {
         id: 'g-2',
@@ -406,6 +416,7 @@ export const INITIAL_THREADS: ChatThread[] = [
           'Keep the vault adapter behind a dedicated IPC boundary that returns only masked fingerprints (`••••1a2b`) to the renderer and stores only provider IDs in SQLite.',
         usedMemories: ['Project: ContextBridge', 'Windows, local-first'],
         timestamp: 'Yesterday',
+        createdAt: '2026-12-27T09:14:00.000Z',
       },
     ],
   },
@@ -415,12 +426,14 @@ export const INITIAL_THREADS: ChatThread[] = [
     activeProviderId: 'groq',
     privacyMode: 'cloud-allowed',
     updatedAt: '2d ago',
+    createdAt: '2026-12-27T09:14:00.000Z',
     messages: [
       {
         id: 'gr-1',
         type: 'user',
         content: 'Benchmark streaming chunk cadence for 400-token code replies.',
         timestamp: '2d ago',
+        createdAt: '2026-12-27T09:14:00.000Z',
       },
       {
         id: 'gr-2',
@@ -431,6 +444,7 @@ export const INITIAL_THREADS: ChatThread[] = [
           'First token arrived in 180 ms and full 400-token output settled in 0.9 s with shared memory injection enabled.',
         usedMemories: ['Prefers short answers'],
         timestamp: '2d ago',
+        createdAt: '2026-12-27T09:14:00.000Z',
       },
     ],
   },
@@ -440,12 +454,14 @@ export const INITIAL_THREADS: ChatThread[] = [
     activeProviderId: 'mistral',
     privacyMode: 'cloud-allowed',
     updatedAt: '3d ago',
+    createdAt: '2026-12-27T09:14:00.000Z',
     messages: [
       {
         id: 'm-1',
         type: 'user',
         content: 'Draft a minimal 3-phase local-first roadmap for ContextBridge.',
         timestamp: '3d ago',
+        createdAt: '2026-12-27T09:14:00.000Z',
       },
       {
         id: 'm-2',
@@ -456,6 +472,7 @@ export const INITIAL_THREADS: ChatThread[] = [
           'Phase 1: Local SQLite memory store + privacy tags. Phase 2: Unified OpenAI-compatible provider adapters + vault keys. Phase 3: Side-by-side comparison and encrypted device sync.',
         usedMemories: ['Project: ContextBridge'],
         timestamp: '3d ago',
+        createdAt: '2026-12-27T09:14:00.000Z',
       },
     ],
   },
@@ -465,12 +482,14 @@ export const INITIAL_THREADS: ChatThread[] = [
     activeProviderId: 'ollama',
     privacyMode: 'local-only',
     updatedAt: '4d ago',
+    createdAt: '2026-12-27T09:14:00.000Z',
     messages: [
       {
         id: 'o-1',
         type: 'user',
         content: 'Summarize my private architecture notes without calling any cloud API.',
         timestamp: '4d ago',
+        createdAt: '2026-12-27T09:14:00.000Z',
       },
       {
         id: 'o-2',
@@ -481,6 +500,7 @@ export const INITIAL_THREADS: ChatThread[] = [
           'Running locally via http://localhost:11434/v1. All 3 private notes were read directly from the local memory file with zero outbound network requests.',
         usedMemories: ['Windows, local-first'],
         timestamp: '4d ago',
+        createdAt: '2026-12-27T09:14:00.000Z',
       },
     ],
   },
@@ -490,12 +510,14 @@ export const INITIAL_THREADS: ChatThread[] = [
     activeProviderId: 'openrouter',
     privacyMode: 'cloud-allowed',
     updatedAt: '5d ago',
+    createdAt: '2026-12-27T09:14:00.000Z',
     messages: [
       {
         id: 'or-1',
         type: 'user',
         content: 'Compare free-tier routing latency across three open models.',
         timestamp: '5d ago',
+        createdAt: '2026-12-27T09:14:00.000Z',
       },
       {
         id: 'or-2',
@@ -506,6 +528,7 @@ export const INITIAL_THREADS: ChatThread[] = [
           'Llama 3.3 70B averaged 2.2 s, Qwen 2.5 Coder 32B averaged 1.9 s, and DeepSeek R1 averaged 3.4 s when supplied with 3 short memory entries.',
         usedMemories: ['Prefers short answers'],
         timestamp: '5d ago',
+        createdAt: '2026-12-27T09:14:00.000Z',
       },
     ],
   },
@@ -515,12 +538,14 @@ export const INITIAL_THREADS: ChatThread[] = [
     activeProviderId: 'nvidia',
     privacyMode: 'cloud-allowed',
     updatedAt: '6d ago',
+    createdAt: '2026-12-27T09:14:00.000Z',
     messages: [
       {
         id: 'nv-1',
         type: 'user',
         content: 'Evaluate Nemotron-70B for structured JSON memory extraction.',
         timestamp: '6d ago',
+        createdAt: '2026-12-27T09:14:00.000Z',
       },
       {
         id: 'nv-2',
@@ -531,6 +556,7 @@ export const INITIAL_THREADS: ChatThread[] = [
           'Schema adherence is consistent across multi-turn transcripts; recommend setting temperature to 0.1 when extracting privacy-tagged facts.',
         usedMemories: ['Project: ContextBridge'],
         timestamp: '6d ago',
+        createdAt: '2026-12-27T09:14:00.000Z',
       },
     ],
   },

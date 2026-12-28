@@ -1,6 +1,5 @@
-import React, { useState } from 'react';
-import { Check, Copy, Shield } from 'lucide-react';
-import { PROVIDER_ORDER } from '../data/mockData';
+import React, { useEffect, useRef, useState } from 'react';
+import { AlertCircle, Check, Copy, RefreshCw, Shield } from 'lucide-react';
 import {
   ComparisonAnswer,
   MemoryItem,
@@ -16,6 +15,7 @@ interface ComparisonViewProps {
   providers: Record<ProviderId, ProviderConfig>;
   memories: MemoryItem[];
   onRunComparison: (promptText: string, selected: ProviderId[]) => void;
+  onRetryAnswer: (providerId: ProviderId) => void;
   onSelectAndContinue: (answer: ComparisonAnswer) => void;
 }
 
@@ -26,6 +26,7 @@ export const ComparisonView: React.FC<ComparisonViewProps> = ({
   providers,
   memories,
   onRunComparison,
+  onRetryAnswer,
   onSelectAndContinue,
 }) => {
   const [selectedModels, setSelectedModels] = useState<ProviderId[]>([
@@ -35,6 +36,15 @@ export const ComparisonView: React.FC<ComparisonViewProps> = ({
   ]);
   const [showImpact, setShowImpact] = useState(false);
   const [copiedId, setCopiedId] = useState<ProviderId | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   const toggleModel = (id: ProviderId) => {
     setSelectedModels((prev) => {
@@ -49,7 +59,10 @@ export const ComparisonView: React.FC<ComparisonViewProps> = ({
   const handleCopy = (id: ProviderId, text: string) => {
     navigator.clipboard?.writeText(text).catch(() => {});
     setCopiedId(id);
-    window.setTimeout(() => {
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = window.setTimeout(() => {
       setCopiedId((current) => (current === id ? null : current));
     }, 1500);
   };
@@ -208,6 +221,7 @@ export const ComparisonView: React.FC<ComparisonViewProps> = ({
         {visibleAnswers.map((answer) => {
           const provider = providers[answer.providerId];
           const isCopied = copiedId === answer.providerId;
+          const isError = answer.status === 'error';
           return (
             <article
               key={answer.providerId}
@@ -226,43 +240,67 @@ export const ComparisonView: React.FC<ComparisonViewProps> = ({
                       </div>
                     </div>
                   </div>
-                  <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] text-[var(--text-secondary)] whitespace-nowrap shrink-0">
-                    {answer.tierLabel}
+                  <span
+                    className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full border whitespace-nowrap shrink-0 ${
+                      isError
+                        ? 'border-rose-500/40 bg-rose-500/10 text-rose-400'
+                        : 'bg-[var(--bg-surface-alt)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {isError ? 'Error' : answer.tierLabel}
                   </span>
                 </div>
 
-                <p className="text-[13.5px] leading-relaxed text-[var(--text-secondary)]">
-                  {answer.content}
-                </p>
+                {isError ? (
+                  <div className="rounded-xl bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] p-3.5 flex items-start gap-2.5 text-xs text-[var(--text-primary)]">
+                    <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                    <span>{answer.errorMessage || 'Comparison failed.'}</span>
+                  </div>
+                ) : (
+                  <p className="text-[13.5px] leading-relaxed text-[var(--text-secondary)]">
+                    {answer.content}
+                  </p>
+                )}
               </div>
 
               <div className="flex items-center justify-between gap-2 pt-1">
-                <div className="flex items-center gap-2">
+                {isError ? (
                   <button
                     type="button"
-                    onClick={() => onSelectAndContinue(answer)}
-                    className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-[var(--accent-primary-fg)] transition-colors cursor-pointer whitespace-nowrap"
+                    onClick={() => onRetryAnswer(answer.providerId)}
+                    className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[var(--bg-surface-alt)] border border-[var(--border-strong)] hover:border-[var(--accent-primary)] text-[var(--text-primary)] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                   >
-                    Select &amp; continue
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Retry</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => handleCopy(answer.providerId, answer.content)}
-                    className="px-3 py-2 rounded-xl text-xs font-medium bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--text-primary)] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    {isCopied ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-[var(--mint-dot)]" />
-                        <span>Copied</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>Copy</span>
-                      </>
-                    )}
-                  </button>
-                </div>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onSelectAndContinue(answer)}
+                      className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-[var(--accent-primary-fg)] transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      Select &amp; continue
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(answer.providerId, answer.content)}
+                      className="px-3 py-2 rounded-xl text-xs font-medium bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--text-primary)] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      {isCopied ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-[var(--mint-dot)]" />
+                          <span>Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Copy</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
 
                 <span className="text-xs font-mono tabular-nums text-[var(--text-muted)]">
                   {answer.latencyLabel}

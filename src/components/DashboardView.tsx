@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { ArrowUp, Check, Paperclip } from 'lucide-react';
-import { PROVIDER_ORDER } from '../data/mockData';
+import { AlertCircle, ArrowUp, Check, Paperclip, RefreshCw } from 'lucide-react';
 import {
   DashboardAnswer,
+  PROVIDER_ORDER,
   ProviderConfig,
   ProviderId,
 } from '../types';
@@ -15,6 +15,7 @@ interface DashboardViewProps {
   providers: Record<ProviderId, ProviderConfig>;
   attachedMemoriesCount: number;
   onAskAll: (promptText: string, selectedProviders: ProviderId[]) => void;
+  onRetryAnswer: (providerId: ProviderId) => void;
   onSelectAndContinue: (answer: DashboardAnswer) => void;
   onOpenMemoryView: () => void;
 }
@@ -26,6 +27,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   providers,
   attachedMemoriesCount,
   onAskAll,
+  onRetryAnswer,
   onSelectAndContinue,
   onOpenMemoryView,
 }) => {
@@ -184,6 +186,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         {visibleAnswers.map((answer) => {
           const provider = providers[answer.providerId];
           const isWriting = answer.status === 'Writing';
+          const isError = answer.status === 'error';
           return (
             <article
               key={answer.providerId}
@@ -205,30 +208,50 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </div>
                   <span
                     className={`text-[11px] font-medium px-2 py-0.5 rounded-md border shrink-0 ${
-                      isWriting
-                        ? 'border-[var(--accent-primary)]/40 bg-[var(--accent-soft)] text-[var(--accent-soft-fg)]'
-                        : 'border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] text-[var(--text-secondary)]'
+                      isError
+                        ? 'border-rose-500/40 bg-rose-500/10 text-rose-400'
+                        : isWriting
+                          ? 'border-[var(--accent-primary)]/40 bg-[var(--accent-soft)] text-[var(--accent-soft-fg)]'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] text-[var(--text-secondary)]'
                     }`}
                   >
-                    {answer.status}
+                    {isError ? 'Error' : answer.status}
                   </span>
                 </div>
 
-                {/* Response Text */}
-                <p className="text-[13.5px] leading-relaxed text-[var(--text-secondary)]">
-                  {answer.content}
-                </p>
+                {/* Response Text or Error */}
+                {isError ? (
+                  <div className="rounded-xl bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] p-3.5 flex items-start gap-2.5 text-xs text-[var(--text-primary)]">
+                    <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                    <span>{answer.errorMessage || 'Request failed.'}</span>
+                  </div>
+                ) : (
+                  <p className="text-[13.5px] leading-relaxed text-[var(--text-secondary)]">
+                    {answer.content}
+                  </p>
+                )}
               </div>
 
               {/* Card Footer */}
               <div className="flex items-center justify-between gap-3 pt-1">
-                <button
-                  type="button"
-                  onClick={() => onSelectAndContinue(answer)}
-                  className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-[var(--accent-primary-fg)] transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  Select &amp; continue
-                </button>
+                {isError ? (
+                  <button
+                    type="button"
+                    onClick={() => onRetryAnswer(answer.providerId)}
+                    className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[var(--bg-surface-alt)] border border-[var(--border-strong)] hover:border-[var(--accent-primary)] text-[var(--text-primary)] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Retry</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onSelectAndContinue(answer)}
+                    className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-[var(--accent-primary-fg)] transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    Select &amp; continue
+                  </button>
+                )}
                 <span className="text-xs font-mono tabular-nums text-[var(--text-muted)]">
                   {answer.latencyLabel}
                 </span>

@@ -50,17 +50,62 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [chatSearch, setChatSearch] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const settingsButtonRef = useRef<HTMLButtonElement>(null);
+  const settingsMenuListRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (!menuOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setMenuOpen(false);
       }
     };
-    if (menuOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-    }
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setMenuOpen(false);
+        settingsButtonRef.current?.focus();
+        return;
+      }
+      if (!settingsMenuListRef.current) return;
+      const items = Array.from(
+        settingsMenuListRef.current.querySelectorAll<HTMLButtonElement>(
+          '[role="menuitem"]'
+        )
+      );
+      if (items.length === 0) return;
+      const currentIdx = items.indexOf(
+        document.activeElement as HTMLButtonElement
+      );
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        const nextIdx = currentIdx < 0 ? 0 : (currentIdx + 1) % items.length;
+        items[nextIdx].focus();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        const prevIdx =
+          currentIdx <= 0 ? items.length - 1 : currentIdx - 1;
+        items[prevIdx].focus();
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        items[0].focus();
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        items[items.length - 1].focus();
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    const raf = window.requestAnimationFrame(() => {
+      settingsMenuListRef.current
+        ?.querySelector<HTMLButtonElement>('[role="menuitem"]')
+        ?.focus();
+    });
+    return () => {
+      window.cancelAnimationFrame(raf);
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, [menuOpen]);
 
   const filteredThreads = threads.filter((t) =>
@@ -244,6 +289,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       >
         {menuOpen && (
           <div
+            ref={settingsMenuListRef}
             role="menu"
             aria-label="Settings corner menu"
             className="absolute bottom-full left-3 right-3 mb-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-lg py-1.5 z-50"
@@ -297,6 +343,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
 
         <button
+          ref={settingsButtonRef}
           type="button"
           onClick={() => setMenuOpen((prev) => !prev)}
           aria-expanded={menuOpen}

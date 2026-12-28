@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Database, Lock, X } from 'lucide-react';
-import { PROVIDER_ORDER } from '../data/mockData';
+import { hasUsableKey } from '../api';
 import {
   ChatThread,
   MemoryItem,
+  PROVIDER_ORDER,
   ProviderConfig,
   ProviderId,
 } from '../types';
@@ -26,11 +27,6 @@ interface ChatCompareDrawerProps {
     question: string;
     includeContext: boolean;
   }) => void;
-}
-
-function hasUsableKey(provider: ProviderConfig): boolean {
-  if (!provider.requiresKey) return true;
-  return Boolean(provider.apiKey.trim()) && provider.status !== 'add-key';
 }
 
 export const ChatCompareDrawer: React.FC<ChatCompareDrawerProps> = ({

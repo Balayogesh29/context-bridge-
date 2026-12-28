@@ -14,10 +14,11 @@ import {
   Square,
   X,
 } from 'lucide-react';
-import { PROVIDER_ORDER } from '../data/mockData';
+import { hasUsableKey } from '../api';
 import {
   CompareRound,
   MemoryItem,
+  PROVIDER_ORDER,
   ProviderConfig,
   ProviderId,
 } from '../types';
@@ -44,11 +45,6 @@ interface ChatCompareViewProps {
   onRetryColumn: (roundIndex: number, providerId: ProviderId) => void;
   onBackToChat: () => void;
   onSelectAndContinue: (providerId: ProviderId) => void;
-}
-
-function hasUsableKey(provider: ProviderConfig): boolean {
-  if (!provider.requiresKey) return true;
-  return Boolean(provider.apiKey.trim()) && provider.status !== 'add-key';
 }
 
 export const ChatCompareView: React.FC<ChatCompareViewProps> = ({
@@ -78,6 +74,17 @@ export const ChatCompareView: React.FC<ChatCompareViewProps> = ({
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const addMenuRef = useRef<HTMLDivElement>(null);
+  const addMenuButtonRef = useRef<HTMLButtonElement>(null);
+  const addMenuListRef = useRef<HTMLDivElement>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   const currentRound = rounds[activeRoundIndex] ?? rounds[rounds.length - 1];
   const isEarlierRound = activeRoundIndex < rounds.length - 1;
@@ -90,8 +97,9 @@ export const ChatCompareView: React.FC<ChatCompareViewProps> = ({
     return () => window.cancelAnimationFrame(raf);
   }, []);
 
-  // Close "+ Add model" menu on outside click or Escape
+  // Close "+ Add model" menu on outside click or Escape, and support arrow keys
   useEffect(() => {
+    if (!addMenuOpen) return;
     const handleMouseDown = (e: MouseEvent) => {
       if (
         addMenuRef.current &&
@@ -102,16 +110,47 @@ export const ChatCompareView: React.FC<ChatCompareViewProps> = ({
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (addMenuOpen) {
-          e.preventDefault();
-          setAddMenuOpen(false);
-          return;
-        }
+        e.preventDefault();
+        setAddMenuOpen(false);
+        addMenuButtonRef.current?.focus();
+        return;
+      }
+      if (!addMenuListRef.current) return;
+      const items = Array.from(
+        addMenuListRef.current.querySelectorAll<HTMLButtonElement>(
+          '[role="menuitem"]'
+        )
+      );
+      if (items.length === 0) return;
+      const currentIdx = items.indexOf(
+        document.activeElement as HTMLButtonElement
+      );
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        const nextIdx = currentIdx < 0 ? 0 : (currentIdx + 1) % items.length;
+        items[nextIdx].focus();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        const prevIdx =
+          currentIdx <= 0 ? items.length - 1 : currentIdx - 1;
+        items[prevIdx].focus();
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        items[0].focus();
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        items[items.length - 1].focus();
       }
     };
     document.addEventListener('mousedown', handleMouseDown);
     window.addEventListener('keydown', handleKeyDown);
+    const raf = window.requestAnimationFrame(() => {
+      addMenuListRef.current
+        ?.querySelector<HTMLButtonElement>('[role="menuitem"]')
+        ?.focus();
+    });
     return () => {
+      window.cancelAnimationFrame(raf);
       document.removeEventListener('mousedown', handleMouseDown);
       window.removeEventListener('keydown', handleKeyDown);
     };
@@ -140,7 +179,10 @@ export const ChatCompareView: React.FC<ChatCompareViewProps> = ({
     if (!text) return;
     navigator.clipboard?.writeText(text).catch(() => {});
     setCopiedId(providerId);
-    window.setTimeout(() => {
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = window.setTimeout(() => {
       setCopiedId((prev) => (prev === providerId ? null : prev));
     }, 1500);
   };
@@ -275,6 +317,7 @@ export const ChatCompareView: React.FC<ChatCompareViewProps> = ({
               {availableToAdd.length > 0 && (
                 <div className="relative" ref={addMenuRef}>
                   <button
+                    ref={addMenuButtonRef}
                     type="button"
                     onClick={() => setAddMenuOpen((prev) => !prev)}
                     aria-expanded={addMenuOpen}
@@ -287,6 +330,7 @@ export const ChatCompareView: React.FC<ChatCompareViewProps> = ({
 
                   {addMenuOpen && (
                     <div
+                      ref={addMenuListRef}
                       role="menu"
                       aria-label="Add model to comparison"
                       className="absolute left-0 top-full mt-2 w-64 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-xl py-1.5 z-30"

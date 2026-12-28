@@ -1,15 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   ChevronDown,
   Columns2,
   Menu,
   Moon,
   Sun,
 } from 'lucide-react';
-import { PROVIDER_ORDER } from '../data/mockData';
 import {
   AppView,
   ChatThread,
+  PROVIDER_ORDER,
   ProviderConfig,
   ProviderId,
 } from '../types';
@@ -25,6 +26,7 @@ interface TopBarProps {
   attachedMemoriesCount: number;
   onSwitchChatModel: (providerId: ProviderId) => void;
   onCompareFromChat: () => void;
+  onBackToDashboard: () => void;
   onOpenApiKeysModal: () => void;
   compareButtonRef?: React.RefObject<HTMLButtonElement | null>;
 }
@@ -39,13 +41,18 @@ export const TopBar: React.FC<TopBarProps> = ({
   attachedMemoriesCount,
   onSwitchChatModel,
   onCompareFromChat,
+  onBackToDashboard,
   onOpenApiKeysModal,
   compareButtonRef,
 }) => {
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const switcherRef = useRef<HTMLDivElement>(null);
+  const switcherButtonRef = useRef<HTMLButtonElement>(null);
+  const listboxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (!switcherOpen) return;
+
     const handleOutside = (e: MouseEvent) => {
       if (
         switcherRef.current &&
@@ -54,10 +61,60 @@ export const TopBar: React.FC<TopBarProps> = ({
         setSwitcherOpen(false);
       }
     };
-    if (switcherOpen) {
-      document.addEventListener('mousedown', handleOutside);
-    }
-    return () => document.removeEventListener('mousedown', handleOutside);
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setSwitcherOpen(false);
+        switcherButtonRef.current?.focus();
+        return;
+      }
+
+      if (!listboxRef.current) return;
+      const options = Array.from(
+        listboxRef.current.querySelectorAll<HTMLButtonElement>('[role="option"]')
+      );
+      if (options.length === 0) return;
+
+      const currentIdx = options.indexOf(
+        document.activeElement as HTMLButtonElement
+      );
+
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        const nextIdx = currentIdx < 0 ? 0 : (currentIdx + 1) % options.length;
+        options[nextIdx].focus();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        const prevIdx =
+          currentIdx <= 0 ? options.length - 1 : currentIdx - 1;
+        options[prevIdx].focus();
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        options[0].focus();
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        options[options.length - 1].focus();
+      }
+    };
+
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    const raf = window.requestAnimationFrame(() => {
+      const selected = listboxRef.current?.querySelector<HTMLButtonElement>(
+        '[role="option"][aria-selected="true"]'
+      );
+      (
+        selected ??
+        listboxRef.current?.querySelector<HTMLButtonElement>('[role="option"]')
+      )?.focus();
+    });
+
+    return () => {
+      window.cancelAnimationFrame(raf);
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, [switcherOpen]);
 
   const activeProvider = providers[activeThread.activeProviderId];
@@ -86,10 +143,21 @@ export const TopBar: React.FC<TopBarProps> = ({
         </button>
 
         {activeView === 'chat' ? (
-          <div className="flex items-center gap-3.5 min-w-0">
+          <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
+            <button
+              type="button"
+              onClick={onBackToDashboard}
+              aria-label="Back to Dashboard"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 min-h-[44px] py-1.5 rounded-xl text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-alt)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-primary)] transition-colors cursor-pointer shrink-0"
+            >
+              <ArrowLeft className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">Dashboard</span>
+            </button>
+
             {/* Top-left Model Switcher */}
             <div className="relative" ref={switcherRef}>
               <button
+                ref={switcherButtonRef}
                 type="button"
                 onClick={() => setSwitcherOpen((prev) => !prev)}
                 aria-expanded={switcherOpen}
@@ -110,6 +178,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
               {switcherOpen && (
                 <div
+                  ref={listboxRef}
                   role="listbox"
                   aria-label="Switch model"
                   className="absolute left-0 top-full mt-2 w-72 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-xl py-1.5 z-40"

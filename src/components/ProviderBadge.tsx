@@ -62,16 +62,6 @@ export const ProviderBadge: React.FC<ProviderBadgeProps> = ({
       data-provider={provider.id}
       aria-hidden="true"
     >
-      <style>{`
-        [data-provider="${provider.id}"] {
-          --badge-bg: ${provider.badgeBgLight};
-          --badge-fg: ${provider.badgeTextLight};
-        }
-        .dark [data-provider="${provider.id}"] {
-          --badge-bg: ${provider.badgeBgDark};
-          --badge-fg: ${provider.badgeTextDark};
-        }
-      `}</style>
       {provider.monogram}
     </span>
   );

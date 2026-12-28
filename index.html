@@ -1,17 +1,24 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>ContextBridge — Local-First Multi-LLM Memory</title>
     <meta name="description" content="Local-first multi-LLM workspace with shared memory, side-by-side model comparison, privacy routing, and local API key management." />
-    <meta property="og:title" content="ContextBridge — Local-First Multi-LLM Memory" />
-    <meta property="og:description" content="Local-first multi-LLM workspace with shared memory, side-by-side model comparison, privacy routing, and local API key management." />
-    <meta property="og:type" content="website" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <script>
+      (function () {
+        var theme = 'dark';
+        try {
+          var saved = localStorage.getItem('contextbridge-theme');
+          if (saved === 'light' || saved === 'dark') theme = saved;
+        } catch (e) {}
+        if (theme === 'dark') {
+          document.documentElement.classList.add('dark');
+        } else {
+          document.documentElement.classList.remove('dark');
+        }
+      })();
+    </script>
   </head>
   <body class="antialiased selection:bg-[#A58BFF]/30 selection:text-inherit">
     <div id="root"></div>

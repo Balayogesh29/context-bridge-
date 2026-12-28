@@ -1,19 +1,33 @@
 import React, { useState } from 'react';
-import { ArrowUp, Lock, Paperclip, ShieldCheck } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowUp,
+  Loader2,
+  Lock,
+  Paperclip,
+  RefreshCw,
+  ShieldCheck,
+} from 'lucide-react';
 import { ChatThread, ProviderConfig, ProviderId } from '../types';
 import { ProviderBadge } from './ProviderBadge';
 
 interface ChatViewProps {
   thread: ChatThread;
   providers: Record<ProviderId, ProviderConfig>;
+  isSending?: boolean;
+  sendError?: string | null;
   onSendMessage: (content: string) => void;
+  onRetrySend?: () => void;
   onTogglePrivacyMode: () => void;
 }
 
 export const ChatView: React.FC<ChatViewProps> = ({
   thread,
   providers,
+  isSending = false,
+  sendError = null,
   onSendMessage,
+  onRetrySend,
   onTogglePrivacyMode,
 }) => {
   const [draft, setDraft] = useState('');
@@ -23,7 +37,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!draft.trim()) return;
+    if (isSending || !draft.trim()) return;
     onSendMessage(draft.trim());
     setDraft('');
     setAttachedFile(null);
@@ -32,7 +46,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      if (draft.trim()) {
+      if (!isSending && draft.trim()) {
         onSendMessage(draft.trim());
         setDraft('');
         setAttachedFile(null);
@@ -132,9 +146,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       <span className="text-[var(--text-muted)] mr-1">
                         Used memory:
                       </span>
-                      {msg.usedMemories.map((mem) => (
+                      {msg.usedMemories.map((mem, idx) => (
                         <span
-                          key={mem}
+                          key={`${msg.id}-mem-${idx}`}
                           className="px-2.5 py-0.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)]"
                         >
                           {mem}
@@ -147,22 +161,68 @@ export const ChatView: React.FC<ChatViewProps> = ({
             );
           })
         )}
+
+        {isSending && (
+          <div className="flex items-start gap-3.5" role="status">
+            <ProviderBadge provider={activeProvider} size="md" />
+            <div className="flex-1 min-w-0 space-y-2 pt-0.5">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-semibold text-[var(--text-primary)]">
+                  {activeProvider.name}
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-xs text-[var(--accent-primary)] font-medium">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Writing...</span>
+                </span>
+              </div>
+              <div className="space-y-2 max-w-md">
+                <div className="h-3 rounded bg-[var(--bg-surface-alt)] w-4/5 animate-pulse" />
+                <div className="h-3 rounded bg-[var(--bg-surface-alt)] w-3/5 animate-pulse" />
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Bottom Composer */}
-      <div className="pb-5 pt-2 shrink-0">
+      <div className="pb-5 pt-2 shrink-0 space-y-2.5">
+        {sendError && (
+          <div
+            role="alert"
+            className="rounded-xl bg-[var(--bg-surface)] border border-rose-500/40 px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
+          >
+            <div className="flex items-center gap-2 text-[var(--text-primary)] min-w-0">
+              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+              <span className="truncate">{sendError}</span>
+            </div>
+            {onRetrySend && (
+              <button
+                type="button"
+                onClick={onRetrySend}
+                className="px-3 py-1.5 rounded-lg bg-[var(--bg-surface-alt)] border border-[var(--border-strong)] hover:border-[var(--accent-primary)] text-xs font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>Retry</span>
+              </button>
+            )}
+          </div>
+        )}
+
         <form
           onSubmit={handleSubmit}
-          className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] focus-within:border-[var(--border-strong)] p-3.5 space-y-3 transition-colors"
+          className={`rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] focus-within:border-[var(--border-strong)] p-3.5 space-y-3 transition-colors ${
+            isSending ? 'opacity-70' : ''
+          }`}
         >
           <textarea
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={handleKeyDown}
+            disabled={isSending}
             rows={2}
             placeholder={`Message ${activeProvider.name}, with shared memory`}
             aria-label={`Message ${activeProvider.name}`}
-            className="w-full resize-none bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+            className="w-full resize-none bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none disabled:cursor-not-allowed"
           />
 
           {attachedFile && (
@@ -215,11 +275,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
             <button
               type="submit"
-              disabled={!draft.trim()}
+              disabled={isSending || !draft.trim()}
               aria-label="Send message"
               className="w-9 h-9 rounded-xl flex items-center justify-center bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-45 text-[var(--accent-primary-fg)] transition-colors cursor-pointer disabled:cursor-not-allowed"
             >
-              <ArrowUp className="w-4 h-4" />
+              {isSending ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <ArrowUp className="w-4 h-4" />
+              )}
             </button>
           </div>
         </form>

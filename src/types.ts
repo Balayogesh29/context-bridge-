@@ -6,6 +6,15 @@ export type ProviderId =
   | 'nvidia'
   | 'ollama';
 
+export const PROVIDER_ORDER: ProviderId[] = [
+  'gemini',
+  'groq',
+  'mistral',
+  'openrouter',
+  'nvidia',
+  'ollama',
+];
+
 export type AppView =
   | 'dashboard'
   | 'chat'
@@ -23,7 +32,8 @@ export interface ProviderConfig {
   subtitle: string;
   modalSubtitle: string;
   baseUrl: string;
-  apiKey: string;
+  hasKey: boolean;
+  maskedKey?: string;
   requiresKey: boolean;
   selectedModel: string;
   availableModels: string[];
@@ -45,7 +55,9 @@ export interface MemoryItem {
   category: 'Project' | 'Preference' | 'Privacy';
   privacyLevel: PrivacyLevel;
   sourceThread: string;
+  sourceThreadId?: string;
   updatedAt: string;
+  createdAt: string;
   attached: boolean;
 }
 
@@ -85,6 +97,8 @@ export interface ChatMessage {
   providerId?: ProviderId;
   model?: string;
   content: string;
+  status?: 'sending' | 'streaming' | 'done' | 'error';
+  errorMessage?: string;
   pickedFromDashboard?: boolean;
   schemaRows?: SchemaRow[];
   usedMemories?: string[];
@@ -92,6 +106,7 @@ export interface ChatMessage {
   carriedMessagesCount?: number;
   carriedMemoriesCount?: number;
   timestamp: string;
+  createdAt: string;
 }
 
 export interface ChatThread {
@@ -101,14 +116,41 @@ export interface ChatThread {
   messages: ChatMessage[];
   privacyMode: 'cloud-allowed' | 'local-only';
   updatedAt: string;
+  createdAt: string;
+  sourceKey?: string;
+}
+
+export interface PrivacySettings {
+  strictLocalMode: boolean;
+  stripIdentifiers: boolean;
+  requireApproval: boolean;
+}
+
+export function formatRelativeTime(isoOrLabel: string): string {
+  const parsed = Date.parse(isoOrLabel);
+  if (Number.isNaN(parsed)) return isoOrLabel;
+  const diffMs = Date.now() - parsed;
+  if (diffMs < 60_000) return 'Just now';
+  const mins = Math.floor(diffMs / 60_000);
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days === 1) return 'Yesterday';
+  if (days < 7) return `${days}d ago`;
+  return new Date(parsed).toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+  });
 }
 
 export interface DashboardAnswer {
   providerId: ProviderId;
   model: string;
-  status: 'Done' | 'Writing';
+  status: 'Done' | 'Writing' | 'error';
   latencyLabel: string;
   content: string;
+  errorMessage?: string;
 }
 
 export interface ComparisonAnswer {
@@ -117,7 +159,26 @@ export interface ComparisonAnswer {
   tierLabel: 'Cloud' | 'Local, offline';
   latencyLabel: string;
   content: string;
+  status?: 'done' | 'loading' | 'error';
+  errorMessage?: string;
 }
+
+export type MockErrorKind =
+  | 'none'
+  | 'missing-key'
+  | 'rate-limit'
+  | 'timeout'
+  | 'ollama-offline'
+  | 'model-not-found'
+  | 'invalid-key'
+  | 'network-timeout';
+
+export type ApiTestStatus =
+  | 'ok'
+  | 'missing-key'
+  | 'invalid-key'
+  | 'rate-limit'
+  | 'network-timeout';
 
 export type SettingsSubSection =
   | 'api-keys'

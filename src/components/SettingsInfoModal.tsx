@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Moon, Sun, X } from 'lucide-react';
 import { SettingsSubSection } from '../types';
 
@@ -15,9 +15,48 @@ export const SettingsInfoModal: React.FC<SettingsInfoModalProps> = ({
   onSetTheme,
   onClose,
 }) => {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
   useEffect(() => {
+    if (section) {
+      previousFocusRef.current = document.activeElement as HTMLElement | null;
+      const raf = window.requestAnimationFrame(() => {
+        closeButtonRef.current?.focus();
+      });
+      return () => window.cancelAnimationFrame(raf);
+    } else if (previousFocusRef.current) {
+      previousFocusRef.current.focus();
+      previousFocusRef.current = null;
+    }
+  }, [section]);
+
+  useEffect(() => {
+    if (!section) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && section) onClose();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (e.key === 'Tab' && panelRef.current) {
+        const focusable = Array.from(
+          panelRef.current.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )
+        );
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -41,7 +80,10 @@ export const SettingsInfoModal: React.FC<SettingsInfoModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-md rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-2xl overflow-hidden">
+      <div
+        ref={panelRef}
+        className="w-full max-w-md rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-2xl overflow-hidden"
+      >
         <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center justify-between">
           <h2
             id="settings-info-title"
@@ -50,6 +92,7 @@ export const SettingsInfoModal: React.FC<SettingsInfoModalProps> = ({
             {titles[section]}
           </h2>
           <button
+            ref={closeButtonRef}
             type="button"
             onClick={onClose}
             aria-label="Close modal"
@@ -114,10 +157,7 @@ export const SettingsInfoModal: React.FC<SettingsInfoModalProps> = ({
             <div className="space-y-2.5 text-xs">
               {[
                 { action: 'New conversation', keys: 'Ctrl + N' },
-                { action: 'Switch model in chat', keys: 'Ctrl + M' },
-                { action: 'Open Comparison view', keys: 'Ctrl + Shift + C' },
-                { action: 'Open API keys vault', keys: 'Ctrl + ,' },
-                { action: 'Toggle Dark / Light theme', keys: 'Ctrl + Shift + L' },
+                { action: 'Back to Dashboard (from chat)', keys: 'Esc' },
               ].map((row) => (
                 <div
                   key={row.action}

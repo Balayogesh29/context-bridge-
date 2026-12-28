@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Database, Lock, Plus, Search, ShieldCheck, Trash2 } from 'lucide-react';
-import { MemoryItem, PrivacyLevel } from '../types';
+import { MemoryItem, PrivacyLevel, formatRelativeTime } from '../types';
 
 interface LocalMemoryViewProps {
   memories: MemoryItem[];
@@ -131,6 +131,7 @@ export const LocalMemoryView: React.FC<LocalMemoryViewProps> = ({
             <button
               key={tab.id}
               type="button"
+              aria-pressed={filter === tab.id}
               onClick={() => setFilter(tab.id)}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
                 filter === tab.id
@@ -167,7 +168,7 @@ export const LocalMemoryView: React.FC<LocalMemoryViewProps> = ({
                   </span>
                   <span className="text-[var(--text-muted)]">·</span>
                   <span className="font-mono text-[var(--text-muted)] tabular-nums">
-                    {item.updatedAt}
+                    {formatRelativeTime(item.createdAt || item.updatedAt)}
                   </span>
                 </div>
                 <p className="text-sm text-[var(--text-secondary)]">

@@ -1,7 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Check, Loader2, Shield, X } from 'lucide-react';
-import { PROVIDER_ORDER } from '../data/mockData';
-import { ProviderConfig, ProviderId } from '../types';
+import {
+  ApiTestStatus,
+  PROVIDER_ORDER,
+  ProviderConfig,
+  ProviderId,
+} from '../types';
 import { ProviderBadge } from './ProviderBadge';
 
 interface ApiKeyDialogProps {
@@ -9,9 +13,12 @@ interface ApiKeyDialogProps {
   initialProviderId?: ProviderId;
   providers: Record<ProviderId, ProviderConfig>;
   onClose: () => void;
-  onUpdateProvider: (id: ProviderId, patch: Partial<ProviderConfig>) => void;
-  onLoadModels: (id: ProviderId) => void;
-  onTestProvider: (id: ProviderId) => Promise<boolean>;
+  onUpdateProvider: (
+    id: ProviderId,
+    patch: Partial<ProviderConfig> & { apiKey?: string }
+  ) => void;
+  onLoadModels: (id: ProviderId) => Promise<{ ok: boolean; error?: string }>;
+  onTestProvider: (id: ProviderId) => Promise<ApiTestStatus>;
 }
 
 export const ApiKeyDialog: React.FC<ApiKeyDialogProps> = ({
@@ -27,27 +34,61 @@ export const ApiKeyDialog: React.FC<ApiKeyDialogProps> = ({
   const [draftKey, setDraftKey] = useState('');
   const [draftModel, setDraftModel] = useState('');
   const [showKey, setShowKey] = useState(false);
+  const [loadingModels, setLoadingModels] = useState(false);
   const [testing, setTesting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
+  const panelRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
   useEffect(() => {
     if (open) {
+      previousFocusRef.current = document.activeElement as HTMLElement | null;
       setSelectedId(initialProviderId);
+      const raf = window.requestAnimationFrame(() => {
+        closeButtonRef.current?.focus();
+      });
+      return () => window.cancelAnimationFrame(raf);
+    } else if (previousFocusRef.current) {
+      previousFocusRef.current.focus();
+      previousFocusRef.current = null;
     }
   }, [open, initialProviderId]);
 
   useEffect(() => {
     const p = providers[selectedId];
-    setDraftKey(p.apiKey);
+    setDraftKey('');
     setDraftModel(p.selectedModel);
     setShowKey(false);
     setFeedback(null);
   }, [selectedId, providers]);
 
   useEffect(() => {
+    if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && open) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
         onClose();
+        return;
+      }
+
+      if (e.key === 'Tab' && panelRef.current) {
+        const focusable = Array.from(
+          panelRef.current.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )
+        );
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -68,28 +109,50 @@ export const ApiKeyDialog: React.FC<ApiKeyDialogProps> = ({
       return;
     }
     const trimmed = draftKey.trim();
-    onUpdateProvider(selectedId, {
-      apiKey: trimmed,
-      selectedModel: draftModel,
-      status: trimmed ? 'connected' : 'add-key',
-    });
-    setFeedback(
-      trimmed
-        ? 'Saved to Windows credential vault.'
-        : 'Key cleared from vault.'
-    );
+    if (trimmed) {
+      onUpdateProvider(selectedId, {
+        apiKey: trimmed,
+        selectedModel: draftModel,
+      });
+      setDraftKey('');
+      setShowKey(false);
+      setFeedback('Saved to Windows credential vault.');
+    } else if (activeProvider.hasKey) {
+      onUpdateProvider(selectedId, {
+        selectedModel: draftModel,
+      });
+      setFeedback('Model preference saved.');
+    } else {
+      onUpdateProvider(selectedId, {
+        apiKey: '',
+        selectedModel: draftModel,
+      });
+      setFeedback('Key cleared from vault.');
+    }
   };
 
   const handleTest = async () => {
     setTesting(true);
     setFeedback(null);
-    const ok = await onTestProvider(selectedId);
+    const status = await onTestProvider(selectedId);
     setTesting(false);
-    setFeedback(
-      ok
-        ? `Connected to ${activeProvider.name} successfully.`
-        : 'Add an API key before testing this provider.'
-    );
+    switch (status) {
+      case 'ok':
+        setFeedback(`Connected to ${activeProvider.name} successfully.`);
+        break;
+      case 'missing-key':
+        setFeedback('Add an API key before testing this provider.');
+        break;
+      case 'invalid-key':
+        setFeedback('Invalid API key (401). Check your key and try again.');
+        break;
+      case 'rate-limit':
+        setFeedback('Rate limit reached (429). Wait a moment and retry.');
+        break;
+      case 'network-timeout':
+        setFeedback('Network error or request timed out.');
+        break;
+    }
   };
 
   const handleRemove = () => {
@@ -111,7 +174,10 @@ export const ApiKeyDialog: React.FC<ApiKeyDialogProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-3xl rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-2xl overflow-hidden">
+      <div
+        ref={panelRef}
+        className="w-full max-w-3xl rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-2xl overflow-hidden"
+      >
         {/* Header */}
         <div className="px-6 py-4 border-b border-[var(--border-subtle)] flex items-center justify-between gap-4">
           <h2
@@ -121,6 +187,7 @@ export const ApiKeyDialog: React.FC<ApiKeyDialogProps> = ({
             Settings: API keys
           </h2>
           <button
+            ref={closeButtonRef}
             type="button"
             onClick={onClose}
             aria-label="Close API keys dialog"
@@ -213,7 +280,11 @@ export const ApiKeyDialog: React.FC<ApiKeyDialogProps> = ({
                   }
                   readOnly={!activeProvider.requiresKey}
                   onChange={(e) => setDraftKey(e.target.value)}
-                  placeholder="Enter API key"
+                  placeholder={
+                    activeProvider.requiresKey
+                      ? activeProvider.maskedKey || 'Enter API key'
+                      : ''
+                  }
                   className="flex-1 px-3.5 py-2.5 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
                 />
                 {activeProvider.requiresKey && (
@@ -263,13 +334,24 @@ export const ApiKeyDialog: React.FC<ApiKeyDialogProps> = ({
                 </select>
                 <button
                   type="button"
-                  onClick={() => {
-                    onLoadModels(selectedId);
-                    setFeedback('Model list refreshed from /models endpoint.');
+                  disabled={loadingModels}
+                  onClick={async () => {
+                    setLoadingModels(true);
+                    setFeedback(null);
+                    const res = await onLoadModels(selectedId);
+                    setLoadingModels(false);
+                    setFeedback(
+                      res.ok
+                        ? 'Model list refreshed from /models endpoint.'
+                        : res.error || 'Failed to load models.'
+                    );
                   }}
-                  className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] cursor-pointer whitespace-nowrap"
+                  className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] disabled:opacity-60 text-xs font-medium text-[var(--text-primary)] cursor-pointer disabled:cursor-not-allowed whitespace-nowrap inline-flex items-center gap-1.5"
                 >
-                  Load models
+                  {loadingModels && (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  )}
+                  <span>{loadingModels ? 'Loading...' : 'Load models'}</span>
                 </button>
               </div>
             </div>
