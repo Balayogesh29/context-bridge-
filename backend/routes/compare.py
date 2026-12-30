@@ -233,7 +233,7 @@ async def _prepare_eligible_providers(
             continue
         chosen_model = requested_models.get(pid)
         if not chosen_model:
-            candidates = pick_chat_candidates(ollama_models)
+            candidates = pick_chat_candidates(ollama_models, provider_id=pid)
             if not candidates:
                 skipped[pid] = "No Ollama models installed"
                 continue
@@ -293,7 +293,7 @@ async def _stream_parallel_compare(
             try:
                 if not chosen_model:
                     live_models = await async_fetch_models(spec, api_key=api_key)
-                    candidates = pick_chat_candidates(live_models)
+                    candidates = pick_chat_candidates(live_models, provider_id=pid)
                     if not candidates:
                         raise ProviderClientError(
                             502, f"No models returned by {spec.name}."

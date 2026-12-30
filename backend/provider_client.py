@@ -11,6 +11,12 @@ NON_CHAT_MODEL_KEYWORDS = (
     "embed",
     "whisper",
     "tts",
+    "speech",
+    "voice",
+    "transcrib",
+    "playai",
+    "orpheus",
+    "voxtral",
     "dall-e",
     "imagen",
     "moderation",
@@ -310,9 +316,12 @@ async def async_fetch_models(
 
 
 def pick_chat_candidates(
-    models: list[str], preferred_model: str | None = None
+    models: list[str],
+    preferred_model: str | None = None,
+    *,
+    provider_id: str | None = None,
 ) -> list[str]:
-    """Choose up to 3 candidate model IDs for verifying a cloud API key."""
+    """Choose up to 3 candidate model IDs for verifying or running a chat provider."""
     if preferred_model and preferred_model.strip():
         return [preferred_model.strip()]
     chat_like = [
@@ -320,7 +329,10 @@ def pick_chat_candidates(
         for m in models
         if not any(keyword in m.lower() for keyword in NON_CHAT_MODEL_KEYWORDS)
     ]
-    pool = chat_like or models
+    pool = list(chat_like or models)
+    if provider_id == "groq" and "openai/gpt-oss-120b" in pool:
+        pool.remove("openai/gpt-oss-120b")
+        pool.insert(0, "openai/gpt-oss-120b")
     return pool[:3]
 
 
@@ -334,7 +346,7 @@ def test_provider_connection(
     if not provider.requires_key:
         return models[0] if models else None
 
-    candidates = pick_chat_candidates(models, model)
+    candidates = pick_chat_candidates(models, model, provider_id=provider.id)
     if not candidates:
         raise ProviderClientError(
             502,

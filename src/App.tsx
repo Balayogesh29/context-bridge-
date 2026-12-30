@@ -73,6 +73,13 @@ export default function App() {
 
   const {
     threads,
+    threadsLoaded,
+    threadsError,
+    reloadThreads,
+    refreshThreadMessages,
+    handleCreateEmptyThread,
+    handleRenameThread,
+    handleDeleteThread,
     activeThreadId,
     setActiveThreadId,
     activeThread,
@@ -210,7 +217,7 @@ export default function App() {
     );
   }
 
-  if (!providers || !activeThread) {
+  if (!providers || !threadsLoaded) {
     return (
       <div className="h-screen w-screen flex flex-col items-center justify-center gap-3 bg-[var(--bg-canvas)] text-[var(--text-primary)]">
         <Loader2 className="w-6 h-6 animate-spin text-[var(--accent-primary)]" />
@@ -221,7 +228,7 @@ export default function App() {
     );
   }
 
-  const activeProvider = activeThread.activeProviderId;
+  const activeProvider = activeThread?.activeProviderId ?? 'groq';
 
   const handleToggleTheme = () => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
@@ -230,6 +237,7 @@ export default function App() {
   const handleSelectThread = (threadId: string) => {
     clearCompareTimers();
     setActiveThreadId(threadId);
+    refreshThreadMessages(threadId);
     setIsComparisonViewOpen(false);
     setIsComparePanelOpen(false);
     setActiveView('chat');
@@ -269,6 +277,9 @@ export default function App() {
         activeThreadId={activeThreadId}
         onSelectThread={handleSelectThread}
         onNewChat={handleNewChat}
+        onCreateThread={() => void handleCreateEmptyThread()}
+        onRenameThread={(id, title) => void handleRenameThread(id, title)}
+        onDeleteThread={(id) => void handleDeleteThread(id)}
         providers={providers}
         onOpenSettingsSection={handleOpenSettingsSection}
         mobileOpen={mobileSidebarOpen}
@@ -292,6 +303,27 @@ export default function App() {
         />
 
         <main className="flex-1 min-h-0 overflow-y-auto">
+          {threadsError && (
+            <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-4">
+              <div
+                role="alert"
+                className="rounded-xl bg-[var(--bg-surface)] border border-rose-500/40 px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
+              >
+                <div className="flex items-center gap-2 text-[var(--text-primary)] min-w-0">
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                  <span className="truncate">{threadsError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={reloadThreads}
+                  className="px-3 py-1 rounded-lg bg-[var(--bg-surface-alt)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-primary)] cursor-pointer shrink-0"
+                >
+                  Retry
+                </button>
+              </div>
+            </div>
+          )}
+
           {activeView === 'dashboard' && (
             <DashboardView
               prompt={dashboardPrompt}
@@ -307,7 +339,35 @@ export default function App() {
           )}
 
           {activeView === 'chat' &&
-            (isComparisonViewOpen && rounds.length > 0 ? (
+            (!activeThread ? (
+              <div className="h-full flex items-center justify-center p-6">
+                <div className="max-w-md w-full rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-6 text-center space-y-4">
+                  <h2 className="text-base font-semibold text-[var(--text-primary)]">
+                    No chat selected
+                  </h2>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Create a blank chat thread or ask all models from the
+                    Dashboard.
+                  </p>
+                  <div className="flex items-center justify-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => void handleCreateEmptyThread()}
+                      className="px-4 py-2 rounded-xl text-xs font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-[var(--accent-primary-fg)] cursor-pointer transition-colors"
+                    >
+                      Create thread
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectView('dashboard')}
+                      className="px-4 py-2 rounded-xl text-xs font-medium bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--text-primary)] cursor-pointer transition-colors"
+                    >
+                      Go to Dashboard
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : isComparisonViewOpen && rounds.length > 0 ? (
               <ChatCompareView
                 activeProviderId={activeProvider}
                 comparisonModels={comparisonModels}
@@ -366,8 +426,8 @@ export default function App() {
                   text,
                   category,
                   privacyLevel,
-                  activeThread.title,
-                  activeThread.id
+                  activeThread?.title ?? 'Workspace',
+                  activeThread?.id
                 )
               }
               onToggleAttach={handleToggleMemoryAttach}
@@ -389,18 +449,20 @@ export default function App() {
         </main>
       </div>
 
-      <ChatCompareDrawer
-        open={isComparePanelOpen}
-        suspendEscape={apiKeysDialogOpen}
-        thread={activeThread}
-        providers={providers}
-        attachedMemories={attachedMemories}
-        selectedProviders={selectedCompareProviders}
-        onChangeSelectedProviders={setSelectedCompareProviders}
-        onClose={handleCloseComparePanel}
-        onOpenAddKey={handleOpenAddKeyForProvider}
-        onStartComparison={handleStartComparison}
-      />
+      {activeThread && (
+        <ChatCompareDrawer
+          open={isComparePanelOpen}
+          suspendEscape={apiKeysDialogOpen}
+          thread={activeThread}
+          providers={providers}
+          attachedMemories={attachedMemories}
+          selectedProviders={selectedCompareProviders}
+          onChangeSelectedProviders={setSelectedCompareProviders}
+          onClose={handleCloseComparePanel}
+          onOpenAddKey={handleOpenAddKeyForProvider}
+          onStartComparison={handleStartComparison}
+        />
+      )}
 
       <ApiKeyDialog
         open={apiKeysDialogOpen}

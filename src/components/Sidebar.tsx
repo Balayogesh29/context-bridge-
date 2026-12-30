@@ -1,16 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Check,
   Columns2,
   Database,
   Info,
   KeyRound,
   Keyboard,
   LayoutGrid,
+  Pencil,
   Plus,
   Search,
   Settings,
   ShieldCheck,
   SunMoon,
+  Trash2,
   X,
 } from 'lucide-react';
 import {
@@ -29,6 +32,9 @@ interface SidebarProps {
   activeThreadId: string;
   onSelectThread: (threadId: string) => void;
   onNewChat: () => void;
+  onCreateThread: () => void;
+  onRenameThread: (threadId: string, title: string) => void;
+  onDeleteThread: (threadId: string) => void;
   providers: Record<ProviderId, ProviderConfig>;
   onOpenSettingsSection: (section: SettingsSubSection) => void;
   mobileOpen: boolean;
@@ -42,12 +48,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activeThreadId,
   onSelectThread,
   onNewChat,
+  onCreateThread,
+  onRenameThread,
+  onDeleteThread,
   providers,
   onOpenSettingsSection,
   mobileOpen,
   onCloseMobile,
 }) => {
   const [chatSearch, setChatSearch] = useState('');
+  const [editingThreadId, setEditingThreadId] = useState<string | null>(null);
+  const [editingTitle, setEditingTitle] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
@@ -223,9 +234,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <span className="text-[11px] font-semibold tracking-wider uppercase text-[var(--text-muted)]">
             Recent chats
           </span>
-          <span className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
-            {threads.length}
-          </span>
+          <div className="flex items-center gap-1.5">
+            <span className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
+              {threads.length}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                onCreateThread();
+                onCloseMobile();
+              }}
+              title="Create blank chat thread"
+              aria-label="Create blank chat thread"
+              className="p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-alt)] transition-colors cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
 
         {/* Search input */}
@@ -248,34 +273,109 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="flex-1 overflow-y-auto space-y-1 pr-0.5 pb-2">
           {filteredThreads.length === 0 ? (
             <div className="px-2 py-4 text-xs text-[var(--text-muted)] text-center">
-              No matching threads
+              {threads.length === 0 ? 'No chats yet' : 'No matching threads'}
             </div>
           ) : (
             filteredThreads.map((thread) => {
               const isSelected =
                 activeView === 'chat' && activeThreadId === thread.id;
+              const isEditing = editingThreadId === thread.id;
               const provider = providers[thread.activeProviderId];
+
+              if (isEditing) {
+                return (
+                  <form
+                    key={thread.id}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (editingTitle.trim()) {
+                        onRenameThread(thread.id, editingTitle.trim());
+                      }
+                      setEditingThreadId(null);
+                    }}
+                    className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--accent-primary)]"
+                  >
+                    <input
+                      type="text"
+                      value={editingTitle}
+                      onChange={(e) => setEditingTitle(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          e.preventDefault();
+                          setEditingThreadId(null);
+                        }
+                      }}
+                      autoFocus
+                      aria-label="Edit chat title"
+                      className="flex-1 min-w-0 bg-transparent text-[13px] text-[var(--text-primary)] focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      aria-label="Save chat title"
+                      className="p-1 rounded text-[var(--mint-dot)] hover:bg-[var(--bg-surface-alt)] cursor-pointer"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingThreadId(null)}
+                      aria-label="Cancel rename"
+                      className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </form>
+                );
+              }
+
               return (
-                <button
+                <div
                   key={thread.id}
-                  type="button"
-                  onClick={() => {
-                    onSelectThread(thread.id);
-                    onCloseMobile();
-                  }}
-                  className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left text-[13px] transition-colors duration-150 cursor-pointer ${
+                  className={`group flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[13px] transition-colors duration-150 ${
                     isSelected
                       ? 'bg-[var(--accent-soft)] text-[var(--text-primary)] font-medium border border-[var(--border-strong)]'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-alt)] border border-transparent'
                   }`}
                 >
-                  <span
-                    className="w-2 h-2 rounded-full shrink-0"
-                    style={{ backgroundColor: provider?.dotColor ?? '#A58BFF' }}
-                    aria-hidden="true"
-                  />
-                  <span className="truncate flex-1">{thread.title}</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectThread(thread.id);
+                      onCloseMobile();
+                    }}
+                    className="flex items-center gap-2.5 flex-1 min-w-0 py-0.5 text-left cursor-pointer"
+                  >
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{
+                        backgroundColor: provider?.dotColor ?? '#A58BFF',
+                      }}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate flex-1">{thread.title}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingThreadId(thread.id);
+                      setEditingTitle(thread.title);
+                    }}
+                    aria-label={`Rename ${thread.title}`}
+                    title="Rename chat"
+                    className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer transition-opacity shrink-0"
+                  >
+                    <Pencil className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteThread(thread.id)}
+                    aria-label={`Delete ${thread.title}`}
+                    title="Delete chat"
+                    className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded text-[var(--text-muted)] hover:text-rose-400 cursor-pointer transition-opacity shrink-0"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </div>
               );
             })
           )}

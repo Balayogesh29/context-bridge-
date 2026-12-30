@@ -21,7 +21,7 @@ interface TopBarProps {
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
   onOpenMobileSidebar: () => void;
-  activeThread: ChatThread;
+  activeThread?: ChatThread;
   providers: Record<ProviderId, ProviderConfig>;
   attachedMemoriesCount: number;
   onSwitchChatModel: (providerId: ProviderId) => void;
@@ -117,12 +117,13 @@ export const TopBar: React.FC<TopBarProps> = ({
     };
   }, [switcherOpen]);
 
-  const activeProvider = providers[activeThread.activeProviderId];
+  const activeProvider =
+    providers[activeThread?.activeProviderId ?? 'groq'];
   const ollamaProvider = providers.ollama;
 
   const viewTitles: Record<AppView, string> = {
     dashboard: 'Workspace',
-    chat: activeThread.title,
+    chat: activeThread?.title ?? 'Chat',
     comparison: 'Comparison',
     memory: 'Local memory',
     privacy: 'Privacy routing',
@@ -142,7 +143,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <Menu className="w-4 h-4" />
         </button>
 
-        {activeView === 'chat' ? (
+        {activeView === 'chat' && activeThread ? (
           <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
             <button
               type="button"
@@ -251,7 +252,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
       {/* Right Zone: Status indicators (moonlit mint dots) + Compare CTA (in Chat) + Theme Switch */}
       <div className="flex items-center gap-2.5 shrink-0">
-        {activeView === 'chat' ? (
+        {activeView === 'chat' && activeThread ? (
           <>
             <div className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] whitespace-nowrap">
               <span

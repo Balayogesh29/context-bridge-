@@ -312,3 +312,21 @@ def test_ollama_test_connection_succeeds_when_running(client, mock_http):
         "model": "llama3.2:1b",
         "message": "Connection to Ollama succeeded.",
     }
+
+
+def test_pick_chat_candidates_skips_voice_speech_embedding_and_prefers_groq_oss():
+    models = [
+        "playai-tts",
+        "whisper-large-v3",
+        "text-embedding-004",
+        "allam-2-7b",
+        "openai/gpt-oss-120b",
+    ]
+    assert provider_client.pick_chat_candidates(models, provider_id="groq") == [
+        "openai/gpt-oss-120b",
+        "allam-2-7b",
+    ]
+    assert provider_client.pick_chat_candidates(models, provider_id="gemini") == [
+        "allam-2-7b",
+        "openai/gpt-oss-120b",
+    ]

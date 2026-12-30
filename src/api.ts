@@ -5,7 +5,6 @@ import {
   INITIAL_DASHBOARD_PROMPT,
   INITIAL_MEMORIES,
   INITIAL_PROVIDERS,
-  INITIAL_THREADS,
 } from './data/mockData';
 import {
   ApiTestStatus,
@@ -14,6 +13,7 @@ import {
   CompareResultEntry,
   ComparisonAnswer,
   DashboardAnswer,
+  formatRelativeTime,
   MemoryItem,
   MockErrorKind,
   PrivacyLevel,
@@ -107,6 +107,38 @@ function writeSelectedModel(id: ProviderId, model: string): void {
   } catch {
     // ignore storage errors
   }
+}
+
+const NON_CHAT_MODEL_KEYWORDS = [
+  'embed',
+  'whisper',
+  'tts',
+  'speech',
+  'voice',
+  'transcrib',
+  'playai',
+  'orpheus',
+  'voxtral',
+  'dall-e',
+  'imagen',
+  'moderation',
+  'rerank',
+  'audio',
+  'realtime',
+  'guard',
+];
+
+function isNonChatModel(model: string): boolean {
+  const lower = model.toLowerCase();
+  return NON_CHAT_MODEL_KEYWORDS.some((kw) => lower.includes(kw));
+}
+
+function pickDefaultChatModel(id: ProviderId, models: string[]): string {
+  if (id === 'groq' && models.includes('openai/gpt-oss-120b')) {
+    return 'openai/gpt-oss-120b';
+  }
+  const chatModels = models.filter((m) => !isNonChatModel(m));
+  return chatModels[0] || '';
 }
 
 // Dev-only mock error toggle for testing every loading/error state in the UI.
@@ -211,14 +243,102 @@ function buildMockCompareAnswer(
 
 // --- Threads & Messages ---
 
+interface BackendThreadRow {
+  id: number;
+  title: string;
+  created_at: string;
+}
+
+interface BackendAlternativeRow {
+  id: number;
+  provider: string;
+  model: string;
+  content: string;
+  created_at: string;
+}
+
+interface BackendMessageRow {
+  id: number;
+  thread_id: number;
+  role: 'user' | 'assistant';
+  provider: string | null;
+  model: string | null;
+  content: string;
+  is_private?: number;
+  created_at: string;
+  alternatives?: BackendAlternativeRow[];
+}
+
+function toIsoUtc(ts: string): string {
+  if (!ts) return new Date().toISOString();
+  return ts.includes('T') ? ts : `${ts.replace(' ', 'T')}Z`;
+}
+
+export function mapBackendMessage(row: BackendMessageRow): ChatMessage {
+  const createdAt = toIsoUtc(row.created_at);
+  return {
+    id: String(row.id),
+    type: row.role === 'user' ? 'user' : 'assistant',
+    providerId: (row.provider as ProviderId | null) ?? undefined,
+    model: row.model ?? undefined,
+    status: 'done',
+    content: row.content,
+    alternatives: (row.alternatives ?? []).map((alt) => ({
+      providerId: alt.provider as ProviderId,
+      model: alt.model,
+      text: alt.content,
+    })),
+    timestamp: formatRelativeTime(createdAt),
+    createdAt,
+  };
+}
+
+export async function getThreadMessages(
+  threadId: string,
+  signal?: AbortSignal
+): Promise<ChatMessage[]> {
+  const rows = await requestJson<BackendMessageRow[]>(
+    `/threads/${threadId}/messages`,
+    { signal }
+  );
+  return rows.map(mapBackendMessage);
+}
+
 export async function getThreads(
   signal?: AbortSignal
 ): Promise<ChatThread[]> {
-  throwIfAborted(signal);
-  return INITIAL_THREADS.map((t) => ({
-    ...t,
-    messages: t.messages.map((m) => ({ ...m })),
-  }));
+  const rows = await requestJson<BackendThreadRow[]>('/threads', { signal });
+  const messageLists = await Promise.all(
+    rows.map((row) =>
+      requestJson<BackendMessageRow[]>(`/threads/${row.id}/messages`, {
+        signal,
+      })
+    )
+  );
+
+  return rows.map((row, idx) => {
+    const rawMessages = messageLists[idx] ?? [];
+    const messages = rawMessages.map(mapBackendMessage);
+    const lastWithProvider = [...messages]
+      .reverse()
+      .find((m) => Boolean(m.providerId));
+    const hasPrivate = rawMessages.some((m) => Boolean(m.is_private));
+    const createdAt = toIsoUtc(row.created_at);
+    const lastCreatedAt =
+      messages.length > 0
+        ? messages[messages.length - 1].createdAt
+        : createdAt;
+
+    return {
+      id: String(row.id),
+      title: row.title,
+      activeProviderId: lastWithProvider?.providerId ?? 'groq',
+      privacyMode: hasPrivate ? 'local-only' : 'cloud-allowed',
+      updatedAt: formatRelativeTime(lastCreatedAt),
+      createdAt,
+      messages,
+    };
+  });
 }
 
 export async function createThread(
@@ -231,22 +351,50 @@ export async function createThread(
   },
   signal?: AbortSignal
 ): Promise<ChatThread> {
-  throwIfAborted(signal);
-  const now = new Date().toISOString();
+  const row = await requestJson<BackendThreadRow>('/threads', {
+    method: 'POST',
+    body: JSON.stringify({ title: params.title }),
+    signal,
+  });
+
+  const createdAt = toIsoUtc(row.created_at);
   return {
-    id: `thread-${crypto.randomUUID()}`,
-    title: params.title,
+    id: String(row.id),
+    title: row.title,
     activeProviderId: params.activeProviderId,
     privacyMode: params.privacyMode,
-    updatedAt: 'Just now',
-    createdAt: now,
-    messages: params.messages,
+    updatedAt: formatRelativeTime(createdAt),
+    createdAt,
+    messages: [],
     sourceKey: params.sourceKey,
   };
 }
 
+export async function renameThread(
+  threadId: string,
+  title: string,
+  signal?: AbortSignal
+): Promise<{ id: string; title: string }> {
+  const row = await requestJson<BackendThreadRow>(`/threads/${threadId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ title }),
+    signal,
+  });
+  return { id: String(row.id), title: row.title };
+}
+
+export async function deleteThread(
+  threadId: string,
+  signal?: AbortSignal
+): Promise<void> {
+  await requestJson<{ deleted: boolean; id: number }>(`/threads/${threadId}`, {
+    method: 'DELETE',
+    signal,
+  });
+}
+
 export async function sendChatMessage(
-  params: {
+  _params: {
     thread: ChatThread;
     content: string;
     provider: ProviderConfig;
@@ -255,53 +403,7 @@ export async function sendChatMessage(
   signal?: AbortSignal
 ): Promise<{ userMessage: ChatMessage; assistantMessage: ChatMessage }> {
   throwIfAborted(signal);
-  const { thread, content, provider, attachedMemories } = params;
-
-  await new Promise<void>((resolve, reject) => {
-    const onAbort = () => {
-      window.clearTimeout(timer);
-      reject(new DOMException('Aborted', 'AbortError'));
-    };
-    const timer = window.setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort);
-      resolve();
-    }, 350);
-    signal?.addEventListener('abort', onAbort, { once: true });
-  });
-
-  const forcedError = shouldTriggerMockError(provider, devMockErrorKind);
-  if (forcedError) {
-    throw new Error(forcedError);
-  }
-
-  const now = new Date().toISOString();
-  const userMessage: ChatMessage = {
-    id: `user-${crypto.randomUUID()}`,
-    type: 'user',
-    content,
-    timestamp: 'Just now',
-    createdAt: now,
-  };
-
-  const assistantMessage: ChatMessage = {
-    id: `assistant-${crypto.randomUUID()}`,
-    type: 'assistant',
-    providerId: provider.id,
-    model:
-      provider.selectedModel || provider.availableModels[0] || 'default-model',
-    status: 'done',
-    content:
-      thread.privacyMode === 'local-only' && !provider.isLocal
-        ? `Privacy mode is set to local-only. Switch to Ollama or allow cloud routing to send "${content}" to ${provider.name}.`
-        : `Processed "${content}" using ${provider.name} (${
-            provider.selectedModel || provider.availableModels[0]
-          }) with ${attachedMemories.length} shared memories carried across the thread.`,
-    usedMemories: attachedMemories.map((m) => m.label),
-    timestamp: 'Just now',
-    createdAt: now,
-  };
-
-  return { userMessage, assistantMessage };
+  throw new Error('Streaming chat is not connected yet (Step 3).');
 }
 
 export async function switchThreadModel(
@@ -433,7 +535,8 @@ export async function getProviders(
 
   for (const item of items) {
     const meta = INITIAL_PROVIDERS[item.id];
-    const savedModel = savedModels[item.id] || '';
+    const rawSaved = savedModels[item.id] || '';
+    const savedModel = rawSaved && !isNonChatModel(rawSaved) ? rawSaved : '';
     result[item.id] = {
       ...meta,
       id: item.id,
@@ -518,10 +621,13 @@ export async function loadProviderModels(
     { signal }
   );
   const models = Array.isArray(res.models) ? res.models : [];
-  const nextSelected =
-    current.selectedModel && models.includes(current.selectedModel)
-      ? current.selectedModel
-      : models[0] || '';
+  const keepCurrent =
+    Boolean(current.selectedModel) &&
+    models.includes(current.selectedModel) &&
+    !isNonChatModel(current.selectedModel);
+  const nextSelected = keepCurrent
+    ? current.selectedModel
+    : pickDefaultChatModel(id, models);
   if (nextSelected !== current.selectedModel) {
     writeSelectedModel(id, nextSelected);
   }

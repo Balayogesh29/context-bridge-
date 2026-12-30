@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import * as api from '../api';
 import {
   ChatMessage,
@@ -26,6 +26,8 @@ export function useThreads({
   onOpenChatView,
 }: UseThreadsParams) {
   const [threads, setThreads] = useState<ChatThread[]>([]);
+  const [threadsLoaded, setThreadsLoaded] = useState(false);
+  const [threadsError, setThreadsError] = useState<string | null>(null);
   const [activeThreadId, setActiveThreadId] = useState<string>('');
 
   const [initialDashboardPrompt, setInitialDashboardPrompt] = useState('');
@@ -50,21 +52,34 @@ export function useThreads({
   const askAllAbortMapRef = useRef<Map<ProviderId, AbortController>>(new Map());
   const requestControllersRef = useRef<Set<AbortController>>(new Set());
 
+  const fetchThreads = useCallback((signal?: AbortSignal) => {
+    setThreadsError(null);
+    api
+      .getThreads(signal)
+      .then((loaded) => {
+        if (signal?.aborted) return;
+        setThreads(loaded);
+        setThreadsLoaded(true);
+        setActiveThreadId((prev) =>
+          prev && loaded.some((t) => t.id === prev)
+            ? prev
+            : loaded[0]?.id ?? ''
+        );
+      })
+      .catch((err) => {
+        if (!api.isAbortError(err) && !signal?.aborted) {
+          setThreadsLoaded(true);
+          setThreadsError(
+            err instanceof Error ? err.message : 'Failed to load threads.'
+          );
+        }
+      });
+  }, []);
+
   useEffect(() => {
     const controller = new AbortController();
 
-    api
-      .getThreads(controller.signal)
-      .then((loaded) => {
-        if (controller.signal.aborted) return;
-        setThreads(loaded);
-        if (loaded[0]) {
-          setActiveThreadId(loaded[0].id);
-        }
-      })
-      .catch((err) => {
-        if (!api.isAbortError(err)) throw err;
-      });
+    fetchThreads(controller.signal);
 
     api
       .getDashboardInitial(controller.signal)
@@ -97,7 +112,7 @@ export function useThreads({
       requestControllersRef.current.forEach((c) => c.abort());
       requestControllersRef.current.clear();
     };
-  }, []);
+  }, [fetchThreads]);
 
   const trackController = (): AbortController => {
     const controller = new AbortController();
@@ -111,6 +126,122 @@ export function useThreads({
 
   const activeThread: ChatThread | undefined =
     threads.find((t) => t.id === activeThreadId) ?? threads[0];
+
+  const reloadThreads = () => {
+    const controller = trackController();
+    fetchThreads(controller.signal);
+  };
+
+  const refreshThreadMessages = (threadId: string) => {
+    const controller = trackController();
+    void api
+      .getThreadMessages(threadId, controller.signal)
+      .then((messages) => {
+        if (controller.signal.aborted) return;
+        setThreads((prev) =>
+          prev.map((t) => (t.id === threadId ? { ...t, messages } : t))
+        );
+      })
+      .catch((err) => {
+        if (!api.isAbortError(err)) {
+          setThreadsError(
+            err instanceof Error ? err.message : 'Failed to load messages.'
+          );
+        }
+      })
+      .finally(() => releaseController(controller));
+  };
+
+  const handleCreateEmptyThread = async (
+    title = 'New chat'
+  ): Promise<ChatThread | null> => {
+    const defaultProvider: ProviderId =
+      providers && providers.groq.hasKey
+        ? 'groq'
+        : providers
+          ? (Object.values(providers).find((p) => p.hasKey)?.id ?? 'ollama')
+          : 'groq';
+    const controller = trackController();
+    try {
+      const created = await api.createThread(
+        {
+          title: title.trim() || 'New chat',
+          activeProviderId: defaultProvider,
+          privacyMode:
+            defaultProvider === 'ollama' ? 'local-only' : 'cloud-allowed',
+          messages: [],
+        },
+        controller.signal
+      );
+      if (controller.signal.aborted) return null;
+      setThreads((prev) => [created, ...prev]);
+      setActiveThreadId(created.id);
+      onOpenChatView();
+      return created;
+    } catch (err) {
+      if (!api.isAbortError(err)) {
+        setThreadsError(
+          err instanceof Error ? err.message : 'Failed to create thread.'
+        );
+      }
+      return null;
+    } finally {
+      releaseController(controller);
+    }
+  };
+
+  const handleRenameThread = async (
+    threadId: string,
+    title: string
+  ): Promise<void> => {
+    const cleaned = title.trim();
+    if (!cleaned) return;
+    const controller = trackController();
+    try {
+      const updated = await api.renameThread(
+        threadId,
+        cleaned,
+        controller.signal
+      );
+      if (controller.signal.aborted) return;
+      setThreads((prev) =>
+        prev.map((t) =>
+          t.id === threadId ? { ...t, title: updated.title } : t
+        )
+      );
+    } catch (err) {
+      if (!api.isAbortError(err)) {
+        setThreadsError(
+          err instanceof Error ? err.message : 'Failed to rename thread.'
+        );
+      }
+    } finally {
+      releaseController(controller);
+    }
+  };
+
+  const handleDeleteThread = async (threadId: string): Promise<void> => {
+    const controller = trackController();
+    try {
+      await api.deleteThread(threadId, controller.signal);
+      if (controller.signal.aborted) return;
+      setThreads((prev) => {
+        const next = prev.filter((t) => t.id !== threadId);
+        setActiveThreadId((current) =>
+          current === threadId ? next[0]?.id ?? '' : current
+        );
+        return next;
+      });
+    } catch (err) {
+      if (!api.isAbortError(err)) {
+        setThreadsError(
+          err instanceof Error ? err.message : 'Failed to delete thread.'
+        );
+      }
+    } finally {
+      releaseController(controller);
+    }
+  };
 
   const runDashboardForProviders = (
     promptText: string,
@@ -449,6 +580,13 @@ export function useThreads({
 
   return {
     threads,
+    threadsLoaded,
+    threadsError,
+    reloadThreads,
+    refreshThreadMessages,
+    handleCreateEmptyThread,
+    handleRenameThread,
+    handleDeleteThread,
     activeThreadId,
     setActiveThreadId,
     activeThread,
