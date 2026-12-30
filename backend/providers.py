@@ -27,6 +27,7 @@ class ProviderSpec:
     id: ProviderId
     name: str
     base_url: str
+    chat_base_url: str
     requires_key: bool
     models_path: str
 
@@ -36,6 +37,7 @@ PROVIDERS: dict[str, ProviderSpec] = {
         id="gemini",
         name="Gemini",
         base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+        chat_base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
         requires_key=True,
         models_path="/models",
     ),
@@ -43,6 +45,7 @@ PROVIDERS: dict[str, ProviderSpec] = {
         id="groq",
         name="Groq",
         base_url="https://api.groq.com/openai/v1",
+        chat_base_url="https://api.groq.com/openai/v1",
         requires_key=True,
         models_path="/models",
     ),
@@ -50,6 +53,7 @@ PROVIDERS: dict[str, ProviderSpec] = {
         id="mistral",
         name="Mistral",
         base_url="https://api.mistral.ai/v1",
+        chat_base_url="https://api.mistral.ai/v1",
         requires_key=True,
         models_path="/models",
     ),
@@ -57,6 +61,7 @@ PROVIDERS: dict[str, ProviderSpec] = {
         id="openrouter",
         name="OpenRouter",
         base_url="https://openrouter.ai/api/v1",
+        chat_base_url="https://openrouter.ai/api/v1",
         requires_key=True,
         models_path="/models",
     ),
@@ -64,6 +69,7 @@ PROVIDERS: dict[str, ProviderSpec] = {
         id="nvidia",
         name="NVIDIA NIM",
         base_url="https://integrate.api.nvidia.com/v1",
+        chat_base_url="https://integrate.api.nvidia.com/v1",
         requires_key=True,
         models_path="/models",
     ),
@@ -71,6 +77,7 @@ PROVIDERS: dict[str, ProviderSpec] = {
         id="ollama",
         name="Ollama",
         base_url="http://localhost:11434",
+        chat_base_url="http://localhost:11434/v1",
         requires_key=False,
         models_path="/api/tags",
     ),

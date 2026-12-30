@@ -1,8 +1,12 @@
+from collections.abc import Iterator
+import json
+
 import httpx
 
 from providers import ProviderSpec
 
 DEFAULT_TIMEOUT_SECONDS = 30.0
+OLLAMA_NUM_CTX = 2048
 NON_CHAT_MODEL_KEYWORDS = (
     "embed",
     "whisper",
@@ -25,6 +29,15 @@ KEY_ERROR_HINTS = (
     "incorrect api key",
     "unauthorized",
     "authentication",
+)
+MODEL_ERROR_HINTS = (
+    "model_not_found",
+    "model not found",
+    "does not exist",
+    "unknown model",
+    "no such model",
+    "invalid model",
+    "is not found",
 )
 
 
@@ -52,13 +65,28 @@ def _build_headers(api_key: str | None) -> dict[str, str]:
     return {"Authorization": f"Bearer {api_key}"}
 
 
-def _is_key_error_response(response: httpx.Response) -> bool:
-    body_lower = response.text.lower()
+def _read_body_lower(response: httpx.Response) -> str:
+    try:
+        raw = response.read()
+    except Exception:
+        return ""
+    return raw.decode("utf-8", errors="replace").lower()
+
+
+def _is_key_error_text(body_lower: str) -> bool:
     return any(hint in body_lower for hint in KEY_ERROR_HINTS)
 
 
-def _raise_for_response(provider: ProviderSpec, response: httpx.Response) -> None:
-    status = response.status_code
+def _is_model_error_text(body_lower: str) -> bool:
+    return any(hint in body_lower for hint in MODEL_ERROR_HINTS)
+
+
+def _raise_for_status_and_body(
+    provider: ProviderSpec,
+    status: int,
+    body_lower: str,
+    model: str | None = None,
+) -> None:
     if status < 400:
         return
     if status in (401, 403):
@@ -71,11 +99,26 @@ def _raise_for_response(provider: ProviderSpec, response: httpx.Response) -> Non
             429,
             f"Rate limit reached (429) for {provider.name}. Wait a moment and try again.",
         )
+    if status == 404:
+        if model:
+            raise ProviderClientError(
+                404,
+                f"Model '{model}' was not found on {provider.name}.",
+            )
+        raise ProviderClientError(
+            404,
+            f"{provider.name} resource not found (404).",
+        )
     if status == 400:
-        if _is_key_error_response(response):
+        if _is_key_error_text(body_lower):
             raise ProviderClientError(
                 401,
                 f"Invalid API key for {provider.name}. Check your key and try again.",
+            )
+        if model and _is_model_error_text(body_lower):
+            raise ProviderClientError(
+                404,
+                f"Model '{model}' was not found on {provider.name}.",
             )
         raise ProviderClientError(
             400,
@@ -87,14 +130,48 @@ def _raise_for_response(provider: ProviderSpec, response: httpx.Response) -> Non
     )
 
 
+def _raise_for_response(
+    provider: ProviderSpec,
+    response: httpx.Response,
+    model: str | None = None,
+) -> None:
+    if response.status_code < 400:
+        return
+    body_lower = _read_body_lower(response)
+    _raise_for_status_and_body(provider, response.status_code, body_lower, model=model)
+
+
+def _map_transport_error(provider: ProviderSpec, exc: httpx.RequestError) -> ProviderClientError:
+    if isinstance(exc, httpx.TimeoutException):
+        return ProviderClientError(
+            504,
+            f"Request to {provider.name} timed out. Check your connection and try again.",
+        )
+    if isinstance(exc, httpx.ConnectError):
+        if provider.id == "ollama":
+            return ProviderClientError(
+                503,
+                f"Ollama is not running at {provider.base_url}. Start Ollama and try again.",
+            )
+        return ProviderClientError(
+            503,
+            f"Could not connect to {provider.name}. Check your internet connection and try again.",
+        )
+    return ProviderClientError(
+        503,
+        f"Network error while contacting {provider.name}.",
+    )
+
+
 def _request_json(
     provider: ProviderSpec,
     method: str,
     path: str,
     api_key: str | None = None,
     json_body: dict | None = None,
+    base_url: str | None = None,
 ) -> dict:
-    url = _build_url(provider.base_url, path)
+    url = _build_url(base_url or provider.base_url, path)
     headers = _build_headers(api_key)
     try:
         with create_http_client() as client:
@@ -104,26 +181,8 @@ def _request_json(
                 headers=headers,
                 json=json_body,
             )
-    except httpx.TimeoutException as exc:
-        raise ProviderClientError(
-            504,
-            f"Request to {provider.name} timed out. Check your connection and try again.",
-        ) from exc
-    except httpx.ConnectError as exc:
-        if provider.id == "ollama":
-            raise ProviderClientError(
-                503,
-                f"Ollama is not running at {provider.base_url}. Start Ollama and try again.",
-            ) from exc
-        raise ProviderClientError(
-            503,
-            f"Could not connect to {provider.name}. Check your internet connection and try again.",
-        ) from exc
     except httpx.RequestError as exc:
-        raise ProviderClientError(
-            503,
-            f"Network error while contacting {provider.name}.",
-        ) from exc
+        raise _map_transport_error(provider, exc) from exc
 
     _raise_for_response(provider, response)
     try:
@@ -214,6 +273,7 @@ def test_provider_connection(
                 "POST",
                 "/chat/completions",
                 api_key=api_key,
+                base_url=provider.chat_base_url,
                 json_body={
                     "model": candidate,
                     "messages": [{"role": "user", "content": "hi"}],
@@ -228,3 +288,137 @@ def test_provider_connection(
 
     assert last_error is not None
     raise last_error
+
+
+class ChatStream:
+    """Manages an active OpenAI-compatible SSE stream and its HTTP lifecycle."""
+
+    def __init__(
+        self,
+        client: httpx.Client,
+        stream_cm,
+        response: httpx.Response,
+        provider: ProviderSpec,
+        model: str,
+    ) -> None:
+        self._client = client
+        self._stream_cm = stream_cm
+        self._response = response
+        self._provider = provider
+        self._model = model
+        self._closed = False
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        try:
+            self._stream_cm.__exit__(None, None, None)
+        finally:
+            self._client.close()
+
+    def iter_deltas(self) -> Iterator[str]:
+        """Yield text chunks from an OpenAI-compatible SSE response stream."""
+        try:
+            for line in self._response.iter_lines():
+                if not line or line.startswith(":"):
+                    continue
+                if not line.startswith("data:"):
+                    continue
+                payload_text = line[5:].strip()
+                if not payload_text:
+                    continue
+                if payload_text == "[DONE]":
+                    break
+                try:
+                    chunk = json.loads(payload_text)
+                except ValueError:
+                    continue
+                if not isinstance(chunk, dict):
+                    continue
+                if chunk.get("error"):
+                    err = chunk["error"]
+                    err_code = err.get("code") if isinstance(err, dict) else None
+                    status = err_code if isinstance(err_code, int) and err_code >= 400 else 502
+                    err_msg = (
+                        err.get("message", "") if isinstance(err, dict) else str(err)
+                    ).lower()
+                    _raise_for_status_and_body(
+                        self._provider, status, err_msg, model=self._model
+                    )
+                choices = chunk.get("choices") or []
+                if not choices or not isinstance(choices[0], dict):
+                    continue
+                delta = choices[0].get("delta") or {}
+                if not isinstance(delta, dict):
+                    continue
+                text = delta.get("content")
+                if isinstance(text, str) and text:
+                    yield text
+        except httpx.RequestError as exc:
+            raise _map_transport_error(self._provider, exc) from exc
+        finally:
+            self.close()
+
+
+def _enter_chat_stream(
+    client: httpx.Client,
+    url: str,
+    headers: dict[str, str],
+    payload: dict,
+    provider: ProviderSpec,
+):
+    stream_cm = client.stream("POST", url, headers=headers, json=payload)
+    try:
+        response = stream_cm.__enter__()
+    except httpx.RequestError as exc:
+        raise _map_transport_error(provider, exc) from exc
+    except Exception:
+        stream_cm.__exit__(None, None, None)
+        raise
+    return stream_cm, response
+
+
+def open_chat_stream(
+    provider: ProviderSpec,
+    model: str,
+    messages: list[dict[str, str]],
+    api_key: str | None = None,
+) -> ChatStream:
+    """Open an OpenAI-compatible SSE chat completion stream for any provider."""
+    url = _build_url(provider.chat_base_url, "/chat/completions")
+    headers = _build_headers(api_key)
+    payload: dict = {
+        "model": model,
+        "messages": messages,
+        "stream": True,
+    }
+    if provider.id == "ollama":
+        payload["options"] = {"num_ctx": OLLAMA_NUM_CTX}
+
+    client = create_http_client()
+    stream_cm = None
+    try:
+        stream_cm, response = _enter_chat_stream(
+            client, url, headers, payload, provider
+        )
+        # If an older Ollama build rejects options.num_ctx, retry once without options.
+        if provider.id == "ollama" and response.status_code == 400:
+            body_lower = _read_body_lower(response)
+            if (
+                "options" in body_lower or "num_ctx" in body_lower
+            ) and not _is_model_error_text(body_lower):
+                stream_cm.__exit__(None, None, None)
+                stream_cm = None
+                payload.pop("options", None)
+                stream_cm, response = _enter_chat_stream(
+                    client, url, headers, payload, provider
+                )
+
+        _raise_for_response(provider, response, model=model)
+        return ChatStream(client, stream_cm, response, provider, model)
+    except Exception:
+        if stream_cm is not None:
+            stream_cm.__exit__(None, None, None)
+        client.close()
+        raise

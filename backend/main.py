@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from database import init_db
+from routes.chat import router as chat_router
 from routes.providers import router as providers_router
 from routes.threads import router as threads_router
 
@@ -31,6 +32,7 @@ app.add_middleware(
 
 app.include_router(threads_router)
 app.include_router(providers_router)
+app.include_router(chat_router)
 
 
 @app.get("/health")
