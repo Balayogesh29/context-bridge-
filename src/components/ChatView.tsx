@@ -16,8 +16,8 @@ interface ChatViewProps {
   providers: Record<ProviderId, ProviderConfig>;
   isSending?: boolean;
   sendError?: string | null;
-  onSendMessage: (content: string) => void;
-  onRetrySend?: () => void;
+  onSendMessage: (content: string) => Promise<boolean>;
+  onRetrySend?: () => Promise<boolean>;
   onTogglePrivacyMode: () => void;
 }
 
@@ -35,24 +35,31 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   const activeProvider = providers[thread.activeProviderId];
 
+  const submitDraft = async () => {
+    const trimmed = draft.trim();
+    if (isSending || !trimmed) return;
+    const ok = await onSendMessage(trimmed);
+    if (ok) {
+      setDraft('');
+      setAttachedFile(null);
+    }
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSending || !draft.trim()) return;
-    onSendMessage(draft.trim());
-    setDraft('');
-    setAttachedFile(null);
+    void submitDraft();
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      if (!isSending && draft.trim()) {
-        onSendMessage(draft.trim());
-        setDraft('');
-        setAttachedFile(null);
-      }
+      void submitDraft();
     }
   };
+
+  const hasStreamingMessage = thread.messages.some(
+    (m) => m.status === 'streaming'
+  );
 
   return (
     <div className="h-full flex flex-col max-w-4xl mx-auto px-4 sm:px-6">
@@ -112,6 +119,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     <span className="text-xs font-mono text-[var(--text-muted)]">
                       {msg.model || msgProvider.selectedModel}
                     </span>
+                    {msg.status === 'streaming' && (
+                      <span className="inline-flex items-center gap-1.5 text-xs text-[var(--accent-primary)] font-medium">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>{msg.content ? 'Streaming...' : 'Writing...'}</span>
+                      </span>
+                    )}
                     {msg.pickedFromDashboard && (
                       <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
                         Picked from dashboard
@@ -119,9 +132,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     )}
                   </div>
 
-                  <p className="text-[14.5px] leading-relaxed text-[var(--text-primary)]">
-                    {msg.content}
-                  </p>
+                  {msg.status === 'streaming' && !msg.content ? (
+                    <div className="space-y-2 max-w-md">
+                      <div className="h-3 rounded bg-[var(--bg-surface-alt)] w-4/5 animate-pulse" />
+                      <div className="h-3 rounded bg-[var(--bg-surface-alt)] w-3/5 animate-pulse" />
+                    </div>
+                  ) : (
+                    <p className="text-[14.5px] leading-relaxed text-[var(--text-primary)] whitespace-pre-wrap">
+                      {msg.content}
+                    </p>
+                  )}
 
                   {msg.schemaRows && msg.schemaRows.length > 0 && (
                     <div className="space-y-2 pt-0.5">
@@ -162,7 +182,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           })
         )}
 
-        {isSending && (
+        {isSending && !hasStreamingMessage && (
           <div className="flex items-start gap-3.5" role="status">
             <ProviderBadge provider={activeProvider} size="md" />
             <div className="flex-1 min-w-0 space-y-2 pt-0.5">
@@ -172,7 +192,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 </span>
                 <span className="inline-flex items-center gap-1.5 text-xs text-[var(--accent-primary)] font-medium">
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Writing...</span>
+                  <span>Preparing...</span>
                 </span>
               </div>
               <div className="space-y-2 max-w-md">
@@ -193,13 +213,21 @@ export const ChatView: React.FC<ChatViewProps> = ({
           >
             <div className="flex items-center gap-2 text-[var(--text-primary)] min-w-0">
               <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-              <span className="truncate">{sendError}</span>
+              <span className="break-words">{sendError}</span>
             </div>
             {onRetrySend && (
               <button
                 type="button"
-                onClick={onRetrySend}
-                className="px-3 py-1.5 rounded-lg bg-[var(--bg-surface-alt)] border border-[var(--border-strong)] hover:border-[var(--accent-primary)] text-xs font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                disabled={isSending}
+                onClick={() => {
+                  void onRetrySend().then((ok) => {
+                    if (ok) {
+                      setDraft('');
+                      setAttachedFile(null);
+                    }
+                  });
+                }}
+                className="px-3 py-1.5 rounded-lg bg-[var(--bg-surface-alt)] border border-[var(--border-strong)] hover:border-[var(--accent-primary)] disabled:opacity-50 text-xs font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
               >
                 <RefreshCw className="w-3 h-3" />
                 <span>Retry</span>

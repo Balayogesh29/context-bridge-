@@ -25,6 +25,7 @@ interface TopBarProps {
   providers: Record<ProviderId, ProviderConfig>;
   attachedMemoriesCount: number;
   onSwitchChatModel: (providerId: ProviderId) => void;
+  onSelectChatModelName?: (providerId: ProviderId, model: string) => void;
   onCompareFromChat: () => void;
   onBackToDashboard: () => void;
   onOpenApiKeysModal: () => void;
@@ -40,6 +41,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   providers,
   attachedMemoriesCount,
   onSwitchChatModel,
+  onSelectChatModelName,
   onCompareFromChat,
   onBackToDashboard,
   onOpenApiKeysModal,
@@ -185,8 +187,26 @@ export const TopBar: React.FC<TopBarProps> = ({
                   className="absolute left-0 top-full mt-2 w-72 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-xl py-1.5 z-40"
                 >
                   <div className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                    Switch model (carries memory over)
+                    Switch model (carries history)
                   </div>
+                  {activeProvider.availableModels.length > 1 && onSelectChatModelName && (
+                    <div className="px-3 pb-2 border-b border-[var(--border-subtle)] mb-1">
+                      <select
+                        aria-label={`Select model for ${activeProvider.name}`}
+                        value={activeProvider.selectedModel}
+                        onChange={(e) =>
+                          onSelectChatModelName(activeProvider.id, e.target.value)
+                        }
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] text-[11px] font-mono text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)] cursor-pointer"
+                      >
+                        {activeProvider.availableModels.map((modelName) => (
+                          <option key={modelName} value={modelName}>
+                            {modelName}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                   {PROVIDER_ORDER.map((id) => {
                     const p = providers[id];
                     const isCurrent = p.id === activeThread.activeProviderId;

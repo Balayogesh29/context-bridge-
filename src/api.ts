@@ -393,17 +393,138 @@ export async function deleteThread(
   });
 }
 
-export async function sendChatMessage(
-  _params: {
-    thread: ChatThread;
+export async function streamChatMessage(
+  params: {
+    threadId: string;
+    providerId: ProviderId;
+    model: string;
     content: string;
-    provider: ProviderConfig;
-    attachedMemories: MemoryItem[];
+  },
+  callbacks: {
+    onDelta: (delta: string) => void;
+    onDone: (payload: {
+      memoryIds: number[];
+      userMessage: ChatMessage;
+      assistantMessage: ChatMessage;
+    }) => void;
   },
   signal?: AbortSignal
-): Promise<{ userMessage: ChatMessage; assistantMessage: ChatMessage }> {
-  throwIfAborted(signal);
-  throw new Error('Streaming chat is not connected yet (Step 3).');
+): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}/threads/${params.threadId}/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        provider: params.providerId,
+        model: params.model,
+        content: params.content,
+      }),
+      signal,
+    });
+  } catch (err) {
+    if (isAbortError(err)) throw err;
+    throw new Error(
+      `Backend server is not running at ${API_BASE}. Start the backend and try again.`
+    );
+  }
+
+  if (!response.ok) {
+    let detail = `Request failed (${response.status}).`;
+    try {
+      const data = (await response.json()) as { detail?: unknown };
+      if (typeof data?.detail === 'string' && data.detail) {
+        detail = data.detail;
+      }
+    } catch {
+      // ignore non-JSON error body
+    }
+    throw new ApiHttpError(response.status, detail);
+  }
+
+  if (!response.body) {
+    throw new Error('Streaming response body is unavailable.');
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+  let finished = false;
+
+  const processEventBlock = (rawBlock: string) => {
+    const lines = rawBlock.split('\n');
+    let eventName = 'message';
+    const dataLines: string[] = [];
+
+    for (const line of lines) {
+      if (line.startsWith('event:')) {
+        eventName = line.slice(6).trim();
+      } else if (line.startsWith('data:')) {
+        dataLines.push(line.slice(5).trim());
+      }
+    }
+
+    if (dataLines.length === 0) return;
+    const rawData = dataLines.join('\n');
+    const parsed = JSON.parse(rawData) as Record<string, unknown>;
+
+    if (eventName === 'error') {
+      const msg =
+        typeof parsed.detail === 'string' && parsed.detail
+          ? parsed.detail
+          : 'Chat request failed.';
+      throw new Error(msg);
+    }
+
+    if (eventName === 'delta' && typeof parsed.delta === 'string') {
+      callbacks.onDelta(parsed.delta);
+      return;
+    }
+
+    if (eventName === 'done') {
+      finished = true;
+      const rawIds = Array.isArray(parsed.memory_ids) ? parsed.memory_ids : [];
+      const memoryIds = rawIds.filter(
+        (id): id is number => typeof id === 'number'
+      );
+      const userRow = parsed.user_message as BackendMessageRow;
+      const assistantRow = parsed.assistant_message as BackendMessageRow;
+      callbacks.onDone({
+        memoryIds,
+        userMessage: mapBackendMessage(userRow),
+        assistantMessage: mapBackendMessage(assistantRow),
+      });
+    }
+  };
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (value) {
+        buffer += decoder.decode(value, { stream: !done }).replace(/\r\n/g, '\n');
+        let boundary = buffer.indexOf('\n\n');
+        while (boundary !== -1) {
+          const block = buffer.slice(0, boundary).trim();
+          buffer = buffer.slice(boundary + 2);
+          if (block) {
+            processEventBlock(block);
+          }
+          boundary = buffer.indexOf('\n\n');
+        }
+      }
+      if (done) break;
+    }
+
+    const trailing = (buffer + decoder.decode()).replace(/\r\n/g, '\n').trim();
+    if (trailing) {
+      processEventBlock(trailing);
+    }
+    if (!finished) {
+      throw new Error('Stream ended before the reply completed.');
+    }
+  } finally {
+    reader.releaseLock();
+  }
 }
 
 export async function switchThreadModel(
@@ -411,7 +532,6 @@ export async function switchThreadModel(
     thread: ChatThread;
     newProviderId: ProviderId;
     newProviderName: string;
-    attachedMemoriesCount: number;
   },
   signal?: AbortSignal
 ): Promise<ChatMessage> {
@@ -424,8 +544,7 @@ export async function switchThreadModel(
     type: 'switch-notice',
     providerId: params.newProviderId,
     carriedMessagesCount: chatMsgCount,
-    carriedMemoriesCount: params.attachedMemoriesCount,
-    content: `Switched to ${params.newProviderName}: ${chatMsgCount} messages and ${params.attachedMemoriesCount} memories carried over`,
+    content: `Switched to ${params.newProviderName}: ${chatMsgCount} messages carried over`,
     timestamp: 'Just now',
     createdAt: new Date().toISOString(),
   };

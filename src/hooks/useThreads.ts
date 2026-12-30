@@ -12,7 +12,11 @@ import {
 
 interface UseThreadsParams {
   providers: Record<ProviderId, ProviderConfig> | null;
+  memories: MemoryItem[];
   attachedMemories: MemoryItem[];
+  onLoadProviderModels: (
+    id: ProviderId
+  ) => Promise<{ ok: boolean; error?: string; selectedModel?: string }>;
   onOpenChatView: () => void;
 }
 
@@ -22,7 +26,9 @@ function buildSourceKey(providerId: ProviderId, promptText: string): string {
 
 export function useThreads({
   providers,
+  memories,
   attachedMemories,
+  onLoadProviderModels,
   onOpenChatView,
 }: UseThreadsParams) {
   const [threads, setThreads] = useState<ChatThread[]>([]);
@@ -49,6 +55,7 @@ export function useThreads({
     message: string;
   } | null>(null);
 
+  const sendingRef = useRef(false);
   const askAllAbortMapRef = useRef<Map<ProviderId, AbortController>>(new Map());
   const requestControllersRef = useRef<Set<AbortController>>(new Set());
 
@@ -356,7 +363,6 @@ export function useThreads({
               model: answer.model,
               pickedFromDashboard: true,
               content: answer.content,
-              usedMemories: attachedMemories.map((m) => m.label),
               timestamp: 'Just now',
               createdAt: new Date().toISOString(),
             },
@@ -430,7 +436,6 @@ export function useThreads({
           thread: activeThread,
           newProviderId,
           newProviderName: providers[newProviderId].name,
-          attachedMemoriesCount: attachedMemories.length,
         },
         controller.signal
       )
@@ -466,56 +471,189 @@ export function useThreads({
     handleRunComparison(promptUsed, [providerId]);
   };
 
-  const handleSendChatMessage = (content: string) => {
-    if (!activeThread || !providers || isSendingChat) return;
+  const handleSendChatMessage = async (content: string): Promise<boolean> => {
+    const trimmed = content.trim();
+    if (!activeThread || !providers || !trimmed || sendingRef.current) {
+      return false;
+    }
+
     const provider = providers[activeThread.activeProviderId];
     const targetThreadId = activeThread.id;
-    const controller = trackController();
+
+    if (provider.requiresKey && !provider.hasKey) {
+      setChatSendError({
+        threadId: targetThreadId,
+        content: trimmed,
+        message: `Missing API key for ${provider.name}. Save an API key in API settings first.`,
+      });
+      return false;
+    }
+
+    sendingRef.current = true;
     setIsSendingChat(true);
     setChatSendError(null);
 
-    void api
-      .sendChatMessage(
-        {
-          thread: activeThread,
-          content,
-          provider,
-          attachedMemories,
-        },
-        controller.signal
-      )
-      .then(({ userMessage, assistantMessage }) => {
-        if (controller.signal.aborted) return;
-        setThreads((prev) =>
-          prev.map((t) =>
-            t.id === targetThreadId
-              ? {
-                  ...t,
-                  messages: [...t.messages, userMessage, assistantMessage],
-                }
-              : t
-          )
-        );
-      })
-      .catch((err) => {
-        if (api.isAbortError(err)) return;
-        const message =
-          err instanceof Error ? err.message : 'Failed to send message.';
-        setChatSendError({ threadId: targetThreadId, content, message });
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) {
-          setIsSendingChat(false);
+    const controller = trackController();
+    let modelToUse = provider.selectedModel;
+
+    try {
+      if (!modelToUse) {
+        const loaded = await onLoadProviderModels(provider.id);
+        if (controller.signal.aborted) return false;
+        if (!loaded.ok || !loaded.selectedModel) {
+          setChatSendError({
+            threadId: targetThreadId,
+            content: trimmed,
+            message:
+              loaded.error ||
+              `No chat model selected for ${provider.name}. Load models in API settings.`,
+          });
+          return false;
         }
-        releaseController(controller);
-      });
+        modelToUse = loaded.selectedModel;
+      }
+
+      const tempUserId = `temp-user-${crypto.randomUUID()}`;
+      const tempAssistantId = `temp-assistant-${crypto.randomUUID()}`;
+      const now = new Date().toISOString();
+
+      const tempUserMessage: ChatMessage = {
+        id: tempUserId,
+        type: 'user',
+        providerId: provider.id,
+        model: modelToUse,
+        content: trimmed,
+        timestamp: 'Just now',
+        createdAt: now,
+      };
+      const tempAssistantMessage: ChatMessage = {
+        id: tempAssistantId,
+        type: 'assistant',
+        providerId: provider.id,
+        model: modelToUse,
+        status: 'streaming',
+        content: '',
+        timestamp: 'Just now',
+        createdAt: now,
+      };
+
+      setThreads((prev) =>
+        prev.map((t) =>
+          t.id === targetThreadId
+            ? {
+                ...t,
+                messages: [
+                  ...t.messages,
+                  tempUserMessage,
+                  tempAssistantMessage,
+                ],
+              }
+            : t
+        )
+      );
+
+      let completed = false;
+      try {
+        await api.streamChatMessage(
+          {
+            threadId: targetThreadId,
+            providerId: provider.id,
+            model: modelToUse,
+            content: trimmed,
+          },
+          {
+            onDelta: (delta) => {
+              if (controller.signal.aborted) return;
+              setThreads((prev) =>
+                prev.map((t) =>
+                  t.id === targetThreadId
+                    ? {
+                        ...t,
+                        messages: t.messages.map((m) =>
+                          m.id === tempAssistantId
+                            ? { ...m, content: m.content + delta }
+                            : m
+                        ),
+                      }
+                    : t
+                )
+              );
+            },
+            onDone: ({ memoryIds, userMessage, assistantMessage }) => {
+              completed = true;
+              const memoryLookup = new Map(
+                memories.map((m) => [m.id, m.label || m.text])
+              );
+              const usedMemories =
+                memoryIds.length > 0
+                  ? memoryIds.map(
+                      (id) => memoryLookup.get(String(id)) ?? `Memory #${id}`
+                    )
+                  : undefined;
+
+              const finalAssistant: ChatMessage = {
+                ...assistantMessage,
+                usedMemories,
+              };
+
+              setThreads((prev) =>
+                prev.map((t) =>
+                  t.id === targetThreadId
+                    ? {
+                        ...t,
+                        updatedAt: finalAssistant.timestamp,
+                        messages: t.messages.flatMap((m) => {
+                          if (m.id === tempUserId) return [userMessage];
+                          if (m.id === tempAssistantId) return [finalAssistant];
+                          return [m];
+                        }),
+                      }
+                    : t
+                )
+              );
+            },
+          },
+          controller.signal
+        );
+        return completed;
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          setThreads((prev) =>
+            prev.map((t) =>
+              t.id === targetThreadId
+                ? {
+                    ...t,
+                    messages: t.messages.filter(
+                      (m) => m.id !== tempUserId && m.id !== tempAssistantId
+                    ),
+                  }
+                : t
+            )
+          );
+          const message =
+            err instanceof Error ? err.message : 'Failed to send message.';
+          setChatSendError({
+            threadId: targetThreadId,
+            content: trimmed,
+            message,
+          });
+        }
+        return false;
+      }
+    } finally {
+      sendingRef.current = false;
+      if (!controller.signal.aborted) {
+        setIsSendingChat(false);
+      }
+      releaseController(controller);
+    }
   };
 
-  const handleRetryChatMessage = () => {
-    if (!chatSendError) return;
+  const handleRetryChatMessage = async (): Promise<boolean> => {
+    if (!chatSendError) return false;
     const { content } = chatSendError;
     setChatSendError(null);
-    handleSendChatMessage(content);
+    return handleSendChatMessage(content);
   };
 
   const handleToggleChatPrivacyMode = () => {

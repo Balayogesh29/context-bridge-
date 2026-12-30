@@ -87,7 +87,7 @@ export function useProviders() {
 
   const handleLoadModels = async (
     id: ProviderId
-  ): Promise<{ ok: boolean; error?: string }> => {
+  ): Promise<{ ok: boolean; error?: string; selectedModel?: string }> => {
     if (!providers) return { ok: false, error: 'Providers not loaded' };
     const current = providers[id];
     const controller = trackController();
@@ -97,7 +97,7 @@ export function useProviders() {
       setProviders((prev) =>
         prev ? { ...prev, [id]: { ...prev[id], ...patch } } : prev
       );
-      return { ok: true };
+      return { ok: true, selectedModel: patch.selectedModel };
     } catch (err) {
       if (api.isAbortError(err)) return { ok: false };
       const message =

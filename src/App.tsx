@@ -104,7 +104,9 @@ export default function App() {
     applyCompareSelection,
   } = useThreads({
     providers,
+    memories,
     attachedMemories,
+    onLoadProviderModels: handleLoadModels,
     onOpenChatView: () => setActiveView('chat'),
   });
 
@@ -296,6 +298,9 @@ export default function App() {
           providers={providers}
           attachedMemoriesCount={attachedMemories.length}
           onSwitchChatModel={handleSwitchChatModel}
+          onSelectChatModelName={(providerId, model) =>
+            void handleUpdateProvider(providerId, { selectedModel: model })
+          }
           onCompareFromChat={handleCompareFromChat}
           onBackToDashboard={() => handleSelectView('dashboard')}
           onOpenApiKeysModal={() => setApiKeysDialogOpen(true)}
