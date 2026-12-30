@@ -52,8 +52,10 @@ export interface MemoryItem {
   id: string;
   label: string;
   text: string;
+  tags?: string;
   category: 'Project' | 'Preference' | 'Privacy';
   privacyLevel: PrivacyLevel;
+  status?: 'pending' | 'approved';
   sourceThread: string;
   sourceThreadId?: string;
   updatedAt: string;

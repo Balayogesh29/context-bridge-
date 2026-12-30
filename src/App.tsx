@@ -64,8 +64,14 @@ export default function App() {
 
   const {
     memories,
+    visibleMemories,
+    searchQuery,
+    setSearchQuery,
+    memoriesError,
+    reloadMemories,
     attachedMemories,
     handleAddMemory,
+    handleEditMemory,
     handleToggleMemoryAttach,
     handleChangeMemoryPrivacy,
     handleDeleteMemory,
@@ -301,6 +307,9 @@ export default function App() {
           onSelectChatModelName={(providerId, model) =>
             void handleUpdateProvider(providerId, { selectedModel: model })
           }
+          onNewChatWithModel={(providerId) =>
+            void handleCreateEmptyThread('New chat', providerId)
+          }
           onCompareFromChat={handleCompareFromChat}
           onBackToDashboard={() => handleSelectView('dashboard')}
           onOpenApiKeysModal={() => setApiKeysDialogOpen(true)}
@@ -424,7 +433,13 @@ export default function App() {
 
           {activeView === 'memory' && (
             <LocalMemoryView
-              memories={memories}
+              memories={visibleMemories}
+              totalCount={memories.length}
+              approvedCount={attachedMemories.length}
+              searchQuery={searchQuery}
+              onSearchQueryChange={setSearchQuery}
+              error={memoriesError}
+              onRetry={reloadMemories}
               onAddMemory={(label, text, category, privacyLevel) =>
                 handleAddMemory(
                   label,
@@ -435,6 +450,7 @@ export default function App() {
                   activeThread?.id
                 )
               }
+              onEditMemory={handleEditMemory}
               onToggleAttach={handleToggleMemoryAttach}
               onChangePrivacy={handleChangeMemoryPrivacy}
               onDeleteMemory={handleDeleteMemory}

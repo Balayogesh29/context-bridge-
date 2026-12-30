@@ -160,14 +160,16 @@ export function useThreads({
   };
 
   const handleCreateEmptyThread = async (
-    title = 'New chat'
+    title = 'New chat',
+    providerId?: ProviderId
   ): Promise<ChatThread | null> => {
     const defaultProvider: ProviderId =
-      providers && providers.groq.hasKey
+      providerId ??
+      (providers && providers.groq.hasKey
         ? 'groq'
         : providers
           ? (Object.values(providers).find((p) => p.hasKey)?.id ?? 'ollama')
-          : 'groq';
+          : 'groq');
     const controller = trackController();
     try {
       const created = await api.createThread(
@@ -479,6 +481,11 @@ export function useThreads({
 
     const provider = providers[activeThread.activeProviderId];
     const targetThreadId = activeThread.id;
+    const shouldAutoTitle =
+      activeThread.title === 'New chat' &&
+      !activeThread.messages.some(
+        (m) => m.type === 'user' || m.type === 'assistant'
+      );
 
     if (provider.requiresKey && !provider.hasKey) {
       setChatSendError({
@@ -611,6 +618,27 @@ export function useThreads({
                     : t
                 )
               );
+
+              if (shouldAutoTitle) {
+                const autoTitle =
+                  trimmed.length > 40
+                    ? `${trimmed.slice(0, 40).trimEnd()}...`
+                    : trimmed;
+                void api
+                  .renameThread(targetThreadId, autoTitle)
+                  .then((renamed) => {
+                    setThreads((prev) =>
+                      prev.map((t) =>
+                        t.id === targetThreadId
+                          ? { ...t, title: renamed.title }
+                          : t
+                      )
+                    );
+                  })
+                  .catch(() => {
+                    // keep existing title if auto-rename fails
+                  });
+              }
             },
           },
           controller.signal

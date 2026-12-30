@@ -1,7 +1,6 @@
 import {
   ComparisonAnswer,
   DashboardAnswer,
-  MemoryItem,
   ProviderConfig,
   ProviderId,
 } from '../types';
@@ -157,57 +156,6 @@ export const INITIAL_PROVIDERS: Record<ProviderId, ProviderConfig> = {
     badgeTextDark: '#E2E8F0',
   },
 };
-
-export const INITIAL_MEMORIES: MemoryItem[] = [
-  {
-    id: 'mem-1',
-    label: 'Project: ContextBridge',
-    text: 'Project: ContextBridge, Windows, local-first',
-    category: 'Project',
-    privacyLevel: 'cloud-allowed',
-    sourceThread: 'Shared memory across LLMs',
-    sourceThreadId: 'thread-shared-memory',
-    updatedAt: 'Today, 09:14',
-    createdAt: '2026-12-27T09:14:00.000Z',
-    attached: true,
-  },
-  {
-    id: 'mem-2',
-    label: 'Prefers short answers',
-    text: 'Preference: short, code-first answers',
-    category: 'Preference',
-    privacyLevel: 'cloud-allowed',
-    sourceThread: 'Gemini - Code refactoring',
-    sourceThreadId: 'thread-gemini-refactor',
-    updatedAt: 'Yesterday, 18:42',
-    createdAt: '2026-12-26T18:42:00.000Z',
-    attached: true,
-  },
-  {
-    id: 'mem-3',
-    label: 'Windows, local-first',
-    text: 'Privacy: keep drafts on this PC',
-    category: 'Privacy',
-    privacyLevel: 'local-only',
-    sourceThread: 'Ollama - Local sandbox',
-    sourceThreadId: 'thread-ollama-sandbox',
-    updatedAt: 'Dec 15, 21:05',
-    createdAt: '2026-12-15T21:05:00.000Z',
-    attached: true,
-  },
-  {
-    id: 'mem-4',
-    label: 'SQLite schema preference',
-    text: 'Use single-file SQLite with FTS5 and cosine vector column for local memory',
-    category: 'Project',
-    privacyLevel: 'redacted',
-    sourceThread: 'Shared memory across LLMs',
-    sourceThreadId: 'thread-shared-memory',
-    updatedAt: 'Dec 14, 14:20',
-    createdAt: '2026-12-14T14:20:00.000Z',
-    attached: false,
-  },
-];
 
 export const INITIAL_DASHBOARD_PROMPT =
   'How can a local-first app keep one shared memory across different LLMs?';

@@ -5,6 +5,7 @@ import {
   Columns2,
   Menu,
   Moon,
+  Plus,
   Sun,
 } from 'lucide-react';
 import {
@@ -26,6 +27,7 @@ interface TopBarProps {
   attachedMemoriesCount: number;
   onSwitchChatModel: (providerId: ProviderId) => void;
   onSelectChatModelName?: (providerId: ProviderId, model: string) => void;
+  onNewChatWithModel?: (providerId: ProviderId) => void;
   onCompareFromChat: () => void;
   onBackToDashboard: () => void;
   onOpenApiKeysModal: () => void;
@@ -42,6 +44,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   attachedMemoriesCount,
   onSwitchChatModel,
   onSelectChatModelName,
+  onNewChatWithModel,
   onCompareFromChat,
   onBackToDashboard,
   onOpenApiKeysModal,
@@ -211,50 +214,89 @@ export const TopBar: React.FC<TopBarProps> = ({
                     const p = providers[id];
                     const isCurrent = p.id === activeThread.activeProviderId;
                     return (
-                      <button
+                      <div
                         key={id}
-                        type="button"
-                        role="option"
-                        aria-selected={isCurrent}
-                        onClick={() => {
-                          setSwitcherOpen(false);
-                          if (!isCurrent) {
-                            onSwitchChatModel(id);
-                          }
-                        }}
-                        className={`w-full px-3 py-2 flex items-center gap-2.5 text-left transition-colors cursor-pointer ${
+                        className={`flex items-center gap-1 px-2 py-1 transition-colors ${
                           isCurrent
                             ? 'bg-[var(--accent-soft)]'
                             : 'hover:bg-[var(--bg-surface-alt)]'
                         }`}
                       >
-                        <ProviderBadge provider={p} size="sm" />
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs font-semibold text-[var(--text-primary)] flex items-center justify-between gap-2">
-                            <span>{p.name}</span>
-                            {p.isLocal ? (
-                              <span className="text-[10px] font-medium text-[var(--text-muted)]">
-                                Local
-                              </span>
-                            ) : null}
-                          </div>
-                          <div className="text-[11px] font-mono text-[var(--text-muted)] truncate">
-                            {p.selectedModel || p.availableModels[0] || 'No model selected'}
-                          </div>
-                        </div>
-                        <span
-                          className="w-2 h-2 rounded-full shrink-0"
-                          style={{
-                            backgroundColor:
-                              p.status === 'add-key'
-                                ? 'var(--border-strong)'
-                                : 'var(--mint-dot)',
+                        <button
+                          type="button"
+                          role="option"
+                          aria-selected={isCurrent}
+                          onClick={() => {
+                            setSwitcherOpen(false);
+                            if (!isCurrent) {
+                              onSwitchChatModel(id);
+                            }
                           }}
-                          title={p.status === 'add-key' ? 'Key not set' : 'Ready'}
-                        />
-                      </button>
+                          className="flex-1 min-w-0 px-1 py-1 flex items-center gap-2.5 text-left cursor-pointer"
+                        >
+                          <ProviderBadge provider={p} size="sm" />
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-semibold text-[var(--text-primary)] flex items-center justify-between gap-2">
+                              <span>{p.name}</span>
+                              {p.isLocal ? (
+                                <span className="text-[10px] font-medium text-[var(--text-muted)]">
+                                  Local
+                                </span>
+                              ) : null}
+                            </div>
+                            <div className="text-[11px] font-mono text-[var(--text-muted)] truncate">
+                              {p.selectedModel ||
+                                p.availableModels[0] ||
+                                'No model selected'}
+                            </div>
+                          </div>
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{
+                              backgroundColor:
+                                p.status === 'add-key'
+                                  ? 'var(--border-strong)'
+                                  : 'var(--mint-dot)',
+                            }}
+                            title={
+                              p.status === 'add-key' ? 'Key not set' : 'Ready'
+                            }
+                          />
+                        </button>
+                        {onNewChatWithModel && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSwitcherOpen(false);
+                              onNewChatWithModel(id);
+                            }}
+                            title={`New chat with ${p.name}`}
+                            aria-label={`New chat with ${p.name}`}
+                            className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)] transition-colors cursor-pointer shrink-0"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     );
                   })}
+                  {onNewChatWithModel && (
+                    <div className="mt-1 pt-1 border-t border-[var(--border-subtle)] px-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSwitcherOpen(false);
+                          onNewChatWithModel(activeProvider.id);
+                        }}
+                        className="w-full px-2.5 py-2 rounded-lg text-xs font-semibold text-[var(--accent-primary)] hover:bg-[var(--accent-soft)] flex items-center gap-2 transition-colors cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">
+                          New chat with this model ({activeProvider.name})
+                        </span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

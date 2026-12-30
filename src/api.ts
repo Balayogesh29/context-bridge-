@@ -3,7 +3,6 @@ import {
   INITIAL_COMPARISON_PROMPT,
   INITIAL_DASHBOARD_ANSWERS,
   INITIAL_DASHBOARD_PROMPT,
-  INITIAL_MEMORIES,
   INITIAL_PROVIDERS,
 } from './data/mockData';
 import {
@@ -573,11 +572,69 @@ export async function appendCompareMessages(
 
 // --- Memories ---
 
+interface BackendMemoryRow {
+  id: number;
+  text: string;
+  tags: string | null;
+  privacy_level: 'private' | 'cloud';
+  status: 'pending' | 'approved';
+  source_thread: number | null;
+  updated_at: string;
+}
+
+function toBackendPrivacy(level: PrivacyLevel): 'private' | 'cloud' {
+  return level === 'cloud-allowed' ? 'cloud' : 'private';
+}
+
+function fromBackendPrivacy(level: string): PrivacyLevel {
+  return level === 'cloud' ? 'cloud-allowed' : 'local-only';
+}
+
+function mapBackendMemory(row: BackendMemoryRow): MemoryItem {
+  const tags = row.tags?.trim() || '';
+  const firstTag = tags.split(',')[0]?.trim();
+  const label =
+    firstTag ||
+    (row.text.length > 36 ? `${row.text.slice(0, 36).trimEnd()}...` : row.text);
+  const updatedAt = toIsoUtc(row.updated_at);
+  const status = row.status === 'approved' ? 'approved' : 'pending';
+
+  return {
+    id: String(row.id),
+    label,
+    text: row.text,
+    tags,
+    category: 'Project',
+    privacyLevel: fromBackendPrivacy(row.privacy_level),
+    status,
+    sourceThread: row.source_thread ? `Thread #${row.source_thread}` : 'Local memory',
+    sourceThreadId: row.source_thread ? String(row.source_thread) : undefined,
+    updatedAt: formatRelativeTime(updatedAt),
+    createdAt: updatedAt,
+    attached: status === 'approved',
+  };
+}
+
 export async function getMemories(
   signal?: AbortSignal
 ): Promise<MemoryItem[]> {
-  throwIfAborted(signal);
-  return INITIAL_MEMORIES.map((m) => ({ ...m }));
+  const rows = await requestJson<BackendMemoryRow[]>('/memories', { signal });
+  return rows.map(mapBackendMemory);
+}
+
+export async function searchMemories(
+  query: string,
+  signal?: AbortSignal
+): Promise<MemoryItem[]> {
+  const trimmed = query.trim();
+  if (!trimmed) {
+    return getMemories(signal);
+  }
+  const rows = await requestJson<BackendMemoryRow[]>(
+    `/memories/search?q=${encodeURIComponent(trimmed)}`,
+    { signal }
+  );
+  return rows.map(mapBackendMemory);
 }
 
 export async function addMemory(
@@ -591,46 +648,93 @@ export async function addMemory(
   },
   signal?: AbortSignal
 ): Promise<MemoryItem> {
-  throwIfAborted(signal);
-  const now = new Date().toISOString();
-  return {
-    id: `mem-${crypto.randomUUID()}`,
-    label: params.label,
-    text: params.text,
-    category: params.category,
-    privacyLevel: params.privacyLevel,
-    sourceThread: params.sourceThread,
-    sourceThreadId: params.sourceThreadId,
-    updatedAt: 'Just now',
-    createdAt: now,
-    attached: true,
-  };
+  const sourceThreadId =
+    params.sourceThreadId && /^\d+$/.test(params.sourceThreadId)
+      ? Number(params.sourceThreadId)
+      : null;
+  const row = await requestJson<BackendMemoryRow>('/memories', {
+    method: 'POST',
+    body: JSON.stringify({
+      text: params.text.trim(),
+      tags: params.label.trim() || null,
+      privacy_level: toBackendPrivacy(params.privacyLevel),
+      status: 'pending',
+      source_thread: sourceThreadId,
+    }),
+    signal,
+  });
+  return mapBackendMemory(row);
+}
+
+export async function approveMemory(
+  id: string,
+  signal?: AbortSignal
+): Promise<MemoryItem> {
+  const row = await requestJson<BackendMemoryRow>(`/memories/${id}/approve`, {
+    method: 'POST',
+    signal,
+  });
+  return mapBackendMemory(row);
+}
+
+export async function editMemory(
+  id: string,
+  patch: {
+    label?: string;
+    text?: string;
+    privacyLevel?: PrivacyLevel;
+    status?: 'pending' | 'approved';
+  },
+  signal?: AbortSignal
+): Promise<MemoryItem> {
+  const body: Record<string, unknown> = {};
+  if (patch.text !== undefined) {
+    body.text = patch.text.trim();
+  }
+  if (patch.label !== undefined) {
+    body.tags = patch.label.trim() || null;
+  }
+  if (patch.privacyLevel !== undefined) {
+    body.privacy_level = toBackendPrivacy(patch.privacyLevel);
+  }
+  if (patch.status !== undefined) {
+    body.status = patch.status;
+  }
+  const row = await requestJson<BackendMemoryRow>(`/memories/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+    signal,
+  });
+  return mapBackendMemory(row);
 }
 
 export async function toggleMemoryAttach(
-  _id: string,
+  id: string,
   currentAttached: boolean,
   signal?: AbortSignal
-): Promise<boolean> {
-  throwIfAborted(signal);
-  return !currentAttached;
+): Promise<MemoryItem> {
+  if (!currentAttached) {
+    return approveMemory(id, signal);
+  }
+  return editMemory(id, { status: 'pending' }, signal);
 }
 
 export async function changeMemoryPrivacy(
-  _id: string,
+  id: string,
   level: PrivacyLevel,
   signal?: AbortSignal
-): Promise<PrivacyLevel> {
-  throwIfAborted(signal);
-  return level;
+): Promise<MemoryItem> {
+  return editMemory(id, { privacyLevel: level }, signal);
 }
 
 export async function deleteMemory(
-  _id: string,
+  id: string,
   signal?: AbortSignal
 ): Promise<void> {
-  throwIfAborted(signal);
-  return;
+  await requestJson<{ deleted: boolean; id: number }>(`/memories/${id}`, {
+    method: 'DELETE',
+    signal,
+  });
 }
 
 // --- Providers ---
