@@ -56,23 +56,35 @@ def build_messages(
 
     recent_history = history[-MAX_HISTORY_MESSAGES:]
     for item in recent_history:
+        if (
+            provider is not None
+            and provider != "ollama"
+            and item.get("is_private")
+        ):
+            continue
         messages.append({"role": item["role"], "content": item["content"]})
 
     messages.append({"role": "user", "content": new_content})
     return messages
 
 
-def load_recent_messages(
-    conn, thread_id: int, limit: int = MAX_HISTORY_MESSAGES
-) -> list[dict[str, str]]:
-    """Load the most recent messages for a thread in chronological order."""
+def load_recent_messages_with_privacy(
+    conn,
+    thread_id: int,
+    *,
+    provider_id: str | None = None,
+    limit: int = MAX_HISTORY_MESSAGES,
+) -> tuple[list[dict[str, str]], bool]:
+    """Load up to `limit` recent messages in chronological order, hiding private ones from cloud providers."""
+    include_private = provider_id is None or provider_id == "ollama"
+    privacy_filter = "" if include_private else "AND is_private = 0"
     rows = conn.execute(
-        """
-        SELECT role, content
+        f"""
+        SELECT role, content, is_private
         FROM (
-            SELECT id, role, content
+            SELECT id, role, content, is_private
             FROM messages
-            WHERE thread_id = ?
+            WHERE thread_id = ? {privacy_filter}
             ORDER BY id DESC
             LIMIT ?
         )
@@ -80,4 +92,20 @@ def load_recent_messages(
         """,
         (thread_id, limit),
     ).fetchall()
-    return [{"role": row["role"], "content": row["content"]} for row in rows]
+    has_private = any(bool(row["is_private"]) for row in rows)
+    messages = [{"role": row["role"], "content": row["content"]} for row in rows]
+    return messages, has_private
+
+
+def load_recent_messages(
+    conn,
+    thread_id: int,
+    limit: int = MAX_HISTORY_MESSAGES,
+    *,
+    provider_id: str | None = None,
+) -> list[dict[str, str]]:
+    """Load the most recent messages for a thread in chronological order."""
+    messages, _ = load_recent_messages_with_privacy(
+        conn, thread_id, provider_id=provider_id, limit=limit
+    )
+    return messages

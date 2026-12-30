@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
-from context_builder import build_messages, load_recent_messages
+from context_builder import build_messages, load_recent_messages_with_privacy
 from database import connect
 from key_vault import get_api_key
 from memory_store import search_memories_for_chat
@@ -67,7 +67,10 @@ def _save_chat_turn(
     model: str,
     user_content: str,
     assistant_content: str,
+    *,
+    is_private: bool = False,
 ) -> tuple[dict, dict]:
+    privacy_flag = 1 if is_private else 0
     with connect() as conn:
         thread_row = conn.execute(
             "SELECT id FROM threads WHERE id = ?", (thread_id,)
@@ -77,17 +80,17 @@ def _save_chat_turn(
 
         user_cur = conn.execute(
             """
-            INSERT INTO messages (thread_id, role, provider, model, content)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO messages (thread_id, role, provider, model, content, is_private)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (thread_id, "user", provider_id, model, user_content),
+            (thread_id, "user", provider_id, model, user_content, privacy_flag),
         )
         assistant_cur = conn.execute(
             """
-            INSERT INTO messages (thread_id, role, provider, model, content)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO messages (thread_id, role, provider, model, content, is_private)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (thread_id, "assistant", provider_id, model, assistant_content),
+            (thread_id, "assistant", provider_id, model, assistant_content, privacy_flag),
         )
         user_row = conn.execute(
             "SELECT * FROM messages WHERE id = ?", (user_cur.lastrowid,)
@@ -109,7 +112,9 @@ def chat_in_thread(thread_id: int, body: ChatRequest):
         ).fetchone()
         if thread_row is None:
             raise HTTPException(status_code=404, detail="Thread not found")
-        history = load_recent_messages(conn, thread_id)
+        history, used_private_history = load_recent_messages_with_privacy(
+            conn, thread_id, provider_id=spec.id
+        )
         used_memories = search_memories_for_chat(conn, body.content, spec.id)
 
     messages = build_messages(
@@ -119,6 +124,12 @@ def chat_in_thread(thread_id: int, body: ChatRequest):
         provider=spec.id,
     )
     used_memory_ids = [m["id"] for m in used_memories]
+    used_private_memory = any(
+        m.get("privacy_level") == "private" for m in used_memories
+    )
+    turn_is_private = (spec.id == "ollama") and (
+        used_private_memory or used_private_history
+    )
 
     try:
         stream = open_chat_stream(
@@ -151,6 +162,7 @@ def chat_in_thread(thread_id: int, body: ChatRequest):
                 body.model,
                 body.content,
                 full_reply,
+                is_private=turn_is_private,
             )
             yield _format_sse(
                 "done",

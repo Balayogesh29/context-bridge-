@@ -125,7 +125,28 @@ def list_messages(thread_id: int):
             "SELECT * FROM messages WHERE thread_id = ? ORDER BY id ASC",
             (thread_id,),
         ).fetchall()
-    return [dict(row) for row in rows]
+        alt_rows = conn.execute(
+            """
+            SELECT a.message_id, a.id, a.provider, a.model, a.content, a.created_at
+            FROM message_alternatives a
+            JOIN messages m ON m.id = a.message_id
+            WHERE m.thread_id = ?
+            ORDER BY a.id ASC
+            """,
+            (thread_id,),
+        ).fetchall()
+    alts_by_msg: dict[int, list[dict]] = {}
+    for alt in alt_rows:
+        alt_dict = dict(alt)
+        msg_id = alt_dict.pop("message_id")
+        alts_by_msg.setdefault(msg_id, []).append(alt_dict)
+
+    result = []
+    for row in rows:
+        msg = dict(row)
+        msg["alternatives"] = alts_by_msg.get(msg["id"], [])
+        result.append(msg)
+    return result
 
 
 @router.post("/{thread_id}/messages", status_code=201)

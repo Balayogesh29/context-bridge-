@@ -453,3 +453,73 @@ def test_old_database_upgrades_safely_and_indexes_existing_memories(
         assert [
             h["id"] for h in test_client.get("/memories/search?q=Updated").json()
         ] == [10]
+
+
+def test_ollama_private_memory_turn_never_leaks_to_cloud_history(client, mock_http):
+    client.put("/providers/groq/key", json={"api_key": "groq-test-key"})
+    thread_id = client.post("/threads", json={"title": "Private history guard"}).json()[
+        "id"
+    ]
+
+    # Approved private memory
+    client.post(
+        "/memories",
+        json={
+            "text": "My bank PIN is 998877",
+            "tags": "bank, pin",
+            "privacy_level": "private",
+            "status": "approved",
+        },
+    )
+
+    sent_payloads = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode())
+        sent_payloads.append((str(request.url), body))
+        if "localhost:11434" in str(request.url):
+            return _sse_response("Your bank PIN 998877 is stored locally.")
+        return _sse_response("Cloud reply without private history.")
+
+    mock_http["handler"] = handler
+
+    # Turn 1 (Ollama): uses private memory -> both question and reply must be marked private
+    r1 = client.post(
+        f"/threads/{thread_id}/chat",
+        json={
+            "provider": "ollama",
+            "model": "llama3.2:1b",
+            "content": "What is my bank PIN?",
+        },
+    )
+    assert r1.status_code == 200
+
+    # Turn 2 (Cloud Groq) in the SAME thread: must NOT see Turn 1 question OR Ollama reply OR memory
+    r2 = client.post(
+        f"/threads/{thread_id}/chat",
+        json={
+            "provider": "groq",
+            "model": "openai/gpt-oss-120b",
+            "content": "What did I ask earlier about my bank PIN?",
+        },
+    )
+    assert r2.status_code == 200
+
+    groq_messages_text = json.dumps(sent_payloads[1][1]["messages"])
+    assert "998877" not in groq_messages_text
+    assert "What is my bank PIN?" not in groq_messages_text
+    assert "Your bank PIN 998877 is stored locally." not in groq_messages_text
+
+    # Turn 3 (Ollama again) in the SAME thread: DOES still receive Turn 1 history
+    r3 = client.post(
+        f"/threads/{thread_id}/chat",
+        json={
+            "provider": "ollama",
+            "model": "llama3.2:1b",
+            "content": "Repeat my earlier question.",
+        },
+    )
+    assert r3.status_code == 200
+    ollama_turn3_text = json.dumps(sent_payloads[2][1]["messages"])
+    assert "What is my bank PIN?" in ollama_turn3_text
+    assert "Your bank PIN 998877 is stored locally." in ollama_turn3_text

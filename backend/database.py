@@ -17,6 +17,15 @@ CREATE TABLE IF NOT EXISTS messages (
     provider TEXT,
     model TEXT,
     content TEXT NOT NULL,
+    is_private INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS message_alternatives (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    content TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS memories (
@@ -68,6 +77,17 @@ def connect():
         conn.close()
 
 
+def _migrate_messages_table(conn: sqlite3.Connection) -> None:
+    """Safely add Part 5 columns to existing messages table without losing data."""
+    msg_columns = {
+        row["name"] for row in conn.execute("PRAGMA table_info(messages)").fetchall()
+    }
+    if "is_private" not in msg_columns:
+        conn.execute(
+            "ALTER TABLE messages ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0"
+        )
+
+
 def _migrate_memories_table(conn: sqlite3.Connection) -> None:
     """Safely upgrade existing memories table and FTS5 index without losing data."""
     columns = {
@@ -92,4 +112,5 @@ def _migrate_memories_table(conn: sqlite3.Connection) -> None:
 def init_db():
     with connect() as conn:
         conn.executescript(SCHEMA)
+        _migrate_messages_table(conn)
         _migrate_memories_table(conn)
