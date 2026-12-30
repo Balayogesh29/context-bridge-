@@ -5,6 +5,32 @@ DEFAULT_SYSTEM_PROMPT = (
     "Use the conversation history provided to give clear, accurate answers."
 )
 MAX_HISTORY_MESSAGES = 20
+MAX_MEMORIES = 4
+
+
+def _filter_memories(
+    memories: Sequence[str | dict] | None,
+    provider: str | None,
+) -> list[str]:
+    """Keep up to 4 approved memories allowed for the target provider."""
+    if not memories:
+        return []
+    lines: list[str] = []
+    for item in memories:
+        if isinstance(item, dict):
+            if item.get("status") != "approved":
+                continue
+            privacy = item.get("privacy_level", "private")
+            if provider is not None and provider != "ollama" and privacy != "cloud":
+                continue
+            text = str(item.get("text", "")).strip()
+        else:
+            text = str(item).strip()
+        if text:
+            lines.append(text)
+            if len(lines) >= MAX_MEMORIES:
+                break
+    return lines
 
 
 def build_messages(
@@ -12,22 +38,21 @@ def build_messages(
     new_content: str,
     *,
     system_prompt: str = DEFAULT_SYSTEM_PROMPT,
-    memories: Sequence[str] | None = None,
+    memories: Sequence[str | dict] | None = None,
+    provider: str | None = None,
 ) -> list[dict[str, str]]:
-    """Build chat messages: system prompt (+ Part 4 memories) + last 20 messages + new message."""
+    """Build chat messages: system prompt + up to 4 approved memories + last 20 messages + new message."""
     messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
 
-    # Part 4 hook: inject approved memories into the prompt context here.
-    if memories:
-        memory_lines = [m.strip() for m in memories if m and m.strip()]
-        if memory_lines:
-            messages.append(
-                {
-                    "role": "system",
-                    "content": "Relevant user memories:\n"
-                    + "\n".join(f"- {line}" for line in memory_lines),
-                }
-            )
+    memory_lines = _filter_memories(memories, provider)
+    if memory_lines:
+        messages.append(
+            {
+                "role": "system",
+                "content": "Relevant user memories:\n"
+                + "\n".join(f"- {line}" for line in memory_lines),
+            }
+        )
 
     recent_history = history[-MAX_HISTORY_MESSAGES:]
     for item in recent_history:

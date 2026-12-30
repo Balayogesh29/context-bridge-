@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field, field_validator
 from context_builder import build_messages, load_recent_messages
 from database import connect
 from key_vault import get_api_key
+from memory_store import search_memories_for_chat
 from provider_client import ProviderClientError, open_chat_stream
 from providers import ALLOWED_PROVIDERS, PROVIDERS, ProviderSpec
 
@@ -109,8 +110,15 @@ def chat_in_thread(thread_id: int, body: ChatRequest):
         if thread_row is None:
             raise HTTPException(status_code=404, detail="Thread not found")
         history = load_recent_messages(conn, thread_id)
+        used_memories = search_memories_for_chat(conn, body.content, spec.id)
 
-    messages = build_messages(history, body.content)
+    messages = build_messages(
+        history,
+        body.content,
+        memories=used_memories,
+        provider=spec.id,
+    )
+    used_memory_ids = [m["id"] for m in used_memories]
 
     try:
         stream = open_chat_stream(
@@ -151,6 +159,7 @@ def chat_in_thread(thread_id: int, body: ChatRequest):
                     "thread_id": thread_id,
                     "provider": spec.id,
                     "model": body.model,
+                    "memory_ids": used_memory_ids,
                     "user_message": user_msg,
                     "assistant_message": assistant_msg,
                 },

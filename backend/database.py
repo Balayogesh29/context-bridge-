@@ -24,10 +24,35 @@ CREATE TABLE IF NOT EXISTS memories (
     text TEXT NOT NULL,
     tags TEXT,
     privacy_level TEXT NOT NULL DEFAULT 'private',
+    status TEXT NOT NULL DEFAULT 'pending',
     embedding BLOB,
     source_thread INTEGER REFERENCES threads(id) ON DELETE SET NULL,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+"""
+
+FTS_SCHEMA = """
+CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(
+    text,
+    tags,
+    content='memories',
+    content_rowid='id',
+    tokenize='unicode61'
+);
+CREATE TRIGGER IF NOT EXISTS memories_ai AFTER INSERT ON memories BEGIN
+    INSERT INTO memories_fts(rowid, text, tags)
+    VALUES (new.id, new.text, COALESCE(new.tags, ''));
+END;
+CREATE TRIGGER IF NOT EXISTS memories_ad AFTER DELETE ON memories BEGIN
+    INSERT INTO memories_fts(memories_fts, rowid, text, tags)
+    VALUES ('delete', old.id, old.text, COALESCE(old.tags, ''));
+END;
+CREATE TRIGGER IF NOT EXISTS memories_au AFTER UPDATE OF text, tags ON memories BEGIN
+    INSERT INTO memories_fts(memories_fts, rowid, text, tags)
+    VALUES ('delete', old.id, old.text, COALESCE(old.tags, ''));
+    INSERT INTO memories_fts(rowid, text, tags)
+    VALUES (new.id, new.text, COALESCE(new.tags, ''));
+END;
 """
 
 
@@ -43,6 +68,28 @@ def connect():
         conn.close()
 
 
+def _migrate_memories_table(conn: sqlite3.Connection) -> None:
+    """Safely upgrade existing memories table and FTS5 index without losing data."""
+    columns = {
+        row["name"] for row in conn.execute("PRAGMA table_info(memories)").fetchall()
+    }
+    if "status" not in columns:
+        conn.execute(
+            "ALTER TABLE memories ADD COLUMN status TEXT NOT NULL DEFAULT 'pending'"
+        )
+
+    fts_existed = (
+        conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'memories_fts'"
+        ).fetchone()
+        is not None
+    )
+    conn.executescript(FTS_SCHEMA)
+    if not fts_existed:
+        conn.execute("INSERT INTO memories_fts(memories_fts) VALUES('rebuild')")
+
+
 def init_db():
     with connect() as conn:
         conn.executescript(SCHEMA)
+        _migrate_memories_table(conn)
