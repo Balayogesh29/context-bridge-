@@ -16,9 +16,11 @@ interface ApiKeyDialogProps {
   onUpdateProvider: (
     id: ProviderId,
     patch: Partial<ProviderConfig> & { apiKey?: string }
-  ) => void;
+  ) => Promise<Partial<ProviderConfig> | null>;
   onLoadModels: (id: ProviderId) => Promise<{ ok: boolean; error?: string }>;
-  onTestProvider: (id: ProviderId) => Promise<ApiTestStatus>;
+  onTestProvider: (
+    id: ProviderId
+  ) => Promise<{ status: ApiTestStatus; message?: string }>;
 }
 
 export const ApiKeyDialog: React.FC<ApiKeyDialogProps> = ({
@@ -57,11 +59,22 @@ export const ApiKeyDialog: React.FC<ApiKeyDialogProps> = ({
   }, [open, initialProviderId]);
 
   useEffect(() => {
-    const p = providers[selectedId];
+    if (!open) return;
     setDraftKey('');
-    setDraftModel(p.selectedModel);
+    setDraftModel(providers[selectedId].selectedModel);
     setShowKey(false);
     setFeedback(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId, open]);
+
+  useEffect(() => {
+    const { selectedModel, availableModels } = providers[selectedId];
+    if (!selectedModel) return;
+    setDraftModel((prev) =>
+      !prev || (availableModels.length > 0 && !availableModels.includes(prev))
+        ? selectedModel
+        : prev
+    );
   }, [selectedId, providers]);
 
   useEffect(() => {
@@ -99,44 +112,55 @@ export const ApiKeyDialog: React.FC<ApiKeyDialogProps> = ({
 
   const activeProvider = providers[selectedId];
 
-  const handleSave = () => {
-    if (!activeProvider.requiresKey) {
-      onUpdateProvider(selectedId, {
-        selectedModel: draftModel,
-        status: 'local',
-      });
-      setFeedback('Local model preference saved.');
-      return;
-    }
-    const trimmed = draftKey.trim();
-    if (trimmed) {
-      onUpdateProvider(selectedId, {
-        apiKey: trimmed,
-        selectedModel: draftModel,
-      });
-      setDraftKey('');
-      setShowKey(false);
-      setFeedback('Saved to Windows credential vault.');
-    } else if (activeProvider.hasKey) {
-      onUpdateProvider(selectedId, {
-        selectedModel: draftModel,
-      });
-      setFeedback('Model preference saved.');
-    } else {
-      onUpdateProvider(selectedId, {
-        apiKey: '',
-        selectedModel: draftModel,
-      });
-      setFeedback('Key cleared from vault.');
+  const handleSave = async () => {
+    setFeedback(null);
+    try {
+      if (!activeProvider.requiresKey) {
+        await onUpdateProvider(selectedId, {
+          selectedModel: draftModel,
+          status: 'local',
+        });
+        setFeedback('Local model preference saved.');
+        return;
+      }
+      const trimmed = draftKey.trim();
+      if (trimmed) {
+        await onUpdateProvider(selectedId, {
+          apiKey: trimmed,
+          selectedModel: draftModel,
+        });
+        setDraftKey('');
+        setShowKey(false);
+        setFeedback('Saved to Windows credential vault.');
+      } else if (activeProvider.hasKey) {
+        await onUpdateProvider(selectedId, {
+          selectedModel: draftModel,
+        });
+        setFeedback('Model preference saved.');
+      } else {
+        await onUpdateProvider(selectedId, {
+          apiKey: '',
+          selectedModel: draftModel,
+        });
+        setFeedback('Key cleared from vault.');
+      }
+    } catch (err) {
+      setFeedback(
+        err instanceof Error ? err.message : 'Failed to save provider settings.'
+      );
     }
   };
 
   const handleTest = async () => {
     setTesting(true);
     setFeedback(null);
-    const status = await onTestProvider(selectedId);
+    const result = await onTestProvider(selectedId);
     setTesting(false);
-    switch (status) {
+    if (result.message) {
+      setFeedback(result.message);
+      return;
+    }
+    switch (result.status) {
       case 'ok':
         setFeedback(`Connected to ${activeProvider.name} successfully.`);
         break;
@@ -155,13 +179,20 @@ export const ApiKeyDialog: React.FC<ApiKeyDialogProps> = ({
     }
   };
 
-  const handleRemove = () => {
+  const handleRemove = async () => {
     setDraftKey('');
-    onUpdateProvider(selectedId, {
-      apiKey: '',
-      status: activeProvider.requiresKey ? 'add-key' : 'local',
-    });
-    setFeedback('Removed key from Windows credential vault.');
+    setFeedback(null);
+    try {
+      await onUpdateProvider(selectedId, {
+        apiKey: '',
+        status: activeProvider.requiresKey ? 'add-key' : 'local',
+      });
+      setFeedback('Removed key from Windows credential vault.');
+    } catch (err) {
+      setFeedback(
+        err instanceof Error ? err.message : 'Failed to remove API key.'
+      );
+    }
   };
 
   return (
@@ -282,7 +313,9 @@ export const ApiKeyDialog: React.FC<ApiKeyDialogProps> = ({
                   onChange={(e) => setDraftKey(e.target.value)}
                   placeholder={
                     activeProvider.requiresKey
-                      ? activeProvider.maskedKey || 'Enter API key'
+                      ? activeProvider.hasKey
+                        ? 'Key saved in vault (enter new key to replace)'
+                        : 'Enter API key'
                       : ''
                   }
                   className="flex-1 px-3.5 py-2.5 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"

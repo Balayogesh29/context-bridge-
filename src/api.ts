@@ -24,6 +24,91 @@ import {
 
 export { PROVIDER_ORDER } from './types';
 
+export const API_BASE =
+  (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/+$/, '') ||
+  'http://127.0.0.1:8000';
+
+const SELECTED_MODELS_STORAGE_KEY = 'contextbridge-selected-models';
+
+export class ApiHttpError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'ApiHttpError';
+    this.status = status;
+  }
+}
+
+export async function requestJson<T>(
+  path: string,
+  init?: RequestInit
+): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      headers: {
+        ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(init?.headers ?? {}),
+      },
+    });
+  } catch (err) {
+    if (isAbortError(err)) throw err;
+    throw new Error(
+      `Backend server is not running at ${API_BASE}. Start the backend and try again.`
+    );
+  }
+
+  let data: unknown = null;
+  const text = await response.text();
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = null;
+    }
+  }
+
+  if (!response.ok) {
+    const detail =
+      data &&
+      typeof data === 'object' &&
+      'detail' in data &&
+      typeof (data as { detail: unknown }).detail === 'string'
+        ? (data as { detail: string }).detail
+        : `Request failed (${response.status}).`;
+    throw new ApiHttpError(response.status, detail);
+  }
+
+  return data as T;
+}
+
+function readSelectedModelsMap(): Partial<Record<ProviderId, string>> {
+  try {
+    const raw = localStorage.getItem(SELECTED_MODELS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeSelectedModel(id: ProviderId, model: string): void {
+  try {
+    const map = readSelectedModelsMap();
+    if (model) {
+      map[id] = model;
+    } else {
+      delete map[id];
+    }
+    localStorage.setItem(SELECTED_MODELS_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 // Dev-only mock error toggle for testing every loading/error state in the UI.
 let devMockErrorKind: MockErrorKind = 'none';
 
@@ -83,12 +168,6 @@ export function hasUsableKey(provider: ProviderConfig): boolean {
   return provider.hasKey && provider.status !== 'add-key';
 }
 
-function maskApiKey(key: string): string {
-  const trimmed = key.trim();
-  if (trimmed.length <= 8) return '••••••••';
-  return `${trimmed.slice(0, 4)}••••${trimmed.slice(-4)}`;
-}
-
 export function isAbortError(err: unknown): boolean {
   return err instanceof DOMException && err.name === 'AbortError';
 }
@@ -97,19 +176,6 @@ function throwIfAborted(signal?: AbortSignal): void {
   if (signal?.aborted) {
     throw new DOMException('Aborted', 'AbortError');
   }
-}
-
-function cloneProviders(
-  source: Record<ProviderId, ProviderConfig>
-): Record<ProviderId, ProviderConfig> {
-  const copy = {} as Record<ProviderId, ProviderConfig>;
-  (Object.keys(source) as ProviderId[]).forEach((key) => {
-    copy[key] = {
-      ...source[key],
-      availableModels: [...source[key].availableModels],
-    };
-  });
-  return copy;
 }
 
 function buildMockCompareAnswer(
@@ -348,104 +414,168 @@ export async function deleteMemory(
 
 // --- Providers ---
 
+interface BackendProviderSummary {
+  id: ProviderId;
+  name: string;
+  base_url: string;
+  requires_key: boolean;
+  has_key: boolean;
+}
+
 export async function getProviders(
   signal?: AbortSignal
 ): Promise<Record<ProviderId, ProviderConfig>> {
-  throwIfAborted(signal);
-  return cloneProviders(INITIAL_PROVIDERS);
+  const items = await requestJson<BackendProviderSummary[]>('/providers', {
+    signal,
+  });
+  const savedModels = readSelectedModelsMap();
+  const result = {} as Record<ProviderId, ProviderConfig>;
+
+  for (const item of items) {
+    const meta = INITIAL_PROVIDERS[item.id];
+    const savedModel = savedModels[item.id] || '';
+    result[item.id] = {
+      ...meta,
+      id: item.id,
+      name: item.name,
+      baseUrl: item.base_url,
+      requiresKey: item.requires_key,
+      hasKey: item.has_key,
+      maskedKey: undefined,
+      selectedModel: savedModel,
+      availableModels: savedModel ? [savedModel] : [],
+      modelsLoaded: false,
+      status: !item.requires_key
+        ? 'local'
+        : item.has_key
+          ? 'connected'
+          : 'add-key',
+      isLocal: !item.requires_key,
+    };
+  }
+
+  return result;
 }
 
 export async function updateProvider(
-  _id: ProviderId,
+  id: ProviderId,
   patch: Partial<ProviderConfig> & { apiKey?: string },
   signal?: AbortSignal
 ): Promise<Partial<ProviderConfig>> {
-  throwIfAborted(signal);
-  const { apiKey, ...rest } = patch;
+  const { apiKey, baseUrl: _ignoredBaseUrl, ...rest } = patch;
+  const result: Partial<ProviderConfig> = { ...rest };
+
+  if (rest.selectedModel !== undefined) {
+    writeSelectedModel(id, rest.selectedModel);
+    if (rest.selectedModel) {
+      result.availableModels = rest.availableModels ?? [rest.selectedModel];
+    }
+  }
+
   if (apiKey !== undefined) {
     const trimmed = apiKey.trim();
-    return {
-      ...rest,
-      hasKey: Boolean(trimmed),
-      maskedKey: trimmed ? maskApiKey(trimmed) : undefined,
-      status: trimmed ? 'connected' : 'add-key',
-    };
+    if (trimmed) {
+      const res = await requestJson<{ provider: ProviderId; has_key: boolean }>(
+        `/providers/${id}/key`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({ api_key: trimmed }),
+          signal,
+        }
+      );
+      result.hasKey = res.has_key;
+      result.maskedKey = undefined;
+      result.status = res.has_key ? 'connected' : 'add-key';
+    } else {
+      const res = await requestJson<{
+        provider: ProviderId;
+        removed: boolean;
+        has_key: boolean;
+      }>(`/providers/${id}/key`, {
+        method: 'DELETE',
+        signal,
+      });
+      result.hasKey = res.has_key;
+      result.maskedKey = undefined;
+      result.status = id === 'ollama' ? 'local' : 'add-key';
+    }
   }
-  return rest;
+
+  return result;
 }
 
 export async function loadProviderModels(
-  _id: ProviderId,
+  id: ProviderId,
   current: ProviderConfig,
   signal?: AbortSignal
-): Promise<{ modelsLoaded: boolean; selectedModel: string }> {
-  throwIfAborted(signal);
-  await new Promise<void>((resolve, reject) => {
-    const onAbort = () => {
-      window.clearTimeout(timer);
-      reject(new DOMException('Aborted', 'AbortError'));
-    };
-    const timer = window.setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort);
-      resolve();
-    }, 400);
-    signal?.addEventListener('abort', onAbort, { once: true });
-  });
-
-  const forcedError = shouldTriggerMockError(current, devMockErrorKind);
-  if (forcedError) {
-    throw new Error(forcedError);
+): Promise<{
+  modelsLoaded: boolean;
+  availableModels: string[];
+  selectedModel: string;
+}> {
+  const res = await requestJson<{ provider: ProviderId; models: string[] }>(
+    `/providers/${id}/models`,
+    { signal }
+  );
+  const models = Array.isArray(res.models) ? res.models : [];
+  const nextSelected =
+    current.selectedModel && models.includes(current.selectedModel)
+      ? current.selectedModel
+      : models[0] || '';
+  if (nextSelected !== current.selectedModel) {
+    writeSelectedModel(id, nextSelected);
   }
-
   return {
     modelsLoaded: true,
-    selectedModel: current.selectedModel || current.availableModels[0] || '',
+    availableModels: models,
+    selectedModel: nextSelected,
   };
 }
 
-export function testProviderConnection(
-  _id: ProviderId,
+export async function testProviderConnection(
+  id: ProviderId,
   provider: ProviderConfig,
   signal?: AbortSignal
-): Promise<ApiTestStatus> {
-  if (signal?.aborted) {
-    return Promise.reject(new DOMException('Aborted', 'AbortError'));
-  }
-
-  return new Promise((resolve, reject) => {
-    const onAbort = () => {
-      window.clearTimeout(timer);
-      reject(new DOMException('Aborted', 'AbortError'));
+): Promise<{ status: ApiTestStatus; message: string }> {
+  try {
+    const res = await requestJson<{
+      provider: ProviderId;
+      ok: boolean;
+      model?: string | null;
+      message: string;
+    }>(`/providers/${id}/test`, {
+      method: 'POST',
+      body: JSON.stringify(
+        provider.selectedModel ? { model: provider.selectedModel } : {}
+      ),
+      signal,
+    });
+    return {
+      status: res.ok ? 'ok' : 'network-timeout',
+      message: res.message || `Connected to ${provider.name} successfully.`,
     };
-
-    const timer = window.setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort);
-      if (devMockErrorKind === 'invalid-key') {
-        resolve('invalid-key');
-        return;
+  } catch (err) {
+    if (isAbortError(err)) throw err;
+    if (err instanceof ApiHttpError) {
+      if (err.status === 400) {
+        return { status: 'missing-key', message: err.message };
       }
-      if (devMockErrorKind === 'rate-limit') {
-        resolve('rate-limit');
-        return;
+      if (err.status === 401) {
+        return { status: 'invalid-key', message: err.message };
       }
-      if (
-        devMockErrorKind === 'network-timeout' ||
-        devMockErrorKind === 'timeout' ||
-        (devMockErrorKind === 'ollama-offline' && provider.isLocal)
-      ) {
-        resolve('network-timeout');
-        return;
+      if (err.status === 429) {
+        return { status: 'rate-limit', message: err.message };
       }
-      if (devMockErrorKind === 'missing-key' && provider.requiresKey) {
-        resolve('missing-key');
-        return;
-      }
-      const ok = !provider.requiresKey || provider.hasKey;
-      resolve(ok ? 'ok' : 'missing-key');
-    }, 450);
-
-    signal?.addEventListener('abort', onAbort, { once: true });
-  });
+      return { status: 'network-timeout', message: err.message };
+    }
+    return {
+      status: 'network-timeout',
+      message:
+        err instanceof Error
+          ? err.message
+          : 'Network error or request timed out.',
+    };
+  }
 }
 
 // --- Dashboard & Standalone Comparison ---

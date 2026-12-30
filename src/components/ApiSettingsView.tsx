@@ -18,7 +18,7 @@ interface ApiSettingsViewProps {
   onTestProvider: (
     id: ProviderId,
     overridePatch?: Partial<ProviderConfig>
-  ) => Promise<ApiTestStatus>;
+  ) => Promise<{ status: ApiTestStatus; message?: string }>;
 }
 
 const TEST_STATUS_LABELS: Record<ApiTestStatus, string> = {
@@ -77,21 +77,35 @@ export const ApiSettingsView: React.FC<ApiSettingsViewProps> = ({
   ): Promise<Partial<ProviderConfig> | null> => {
     const val = draftKeys[id]?.trim();
     if (!val) return null;
-    const applied = await onUpdateProvider(id, { apiKey: val });
-    if (!mountedRef.current) return applied;
-    setDraftKeys((prev) => {
+    setLoadErrors((prev) => {
       const next = { ...prev };
       delete next[id];
       return next;
     });
-    setSavedKeyId(id);
-    if (saveTimerRef.current !== null) {
-      window.clearTimeout(saveTimerRef.current);
+    try {
+      const applied = await onUpdateProvider(id, { apiKey: val });
+      if (!mountedRef.current) return applied;
+      setDraftKeys((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      setSavedKeyId(id);
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+      }
+      saveTimerRef.current = window.setTimeout(() => {
+        setSavedKeyId((prev) => (prev === id ? null : prev));
+      }, 1800);
+      return applied;
+    } catch (err) {
+      if (mountedRef.current) {
+        const msg =
+          err instanceof Error ? err.message : 'Failed to save API key.';
+        setLoadErrors((prev) => ({ ...prev, [id]: msg }));
+      }
+      return null;
     }
-    saveTimerRef.current = window.setTimeout(() => {
-      setSavedKeyId((prev) => (prev === id ? null : prev));
-    }, 1800);
-    return applied;
   };
 
   const handleLoadModels = async (id: ProviderId) => {
@@ -119,6 +133,11 @@ export const ApiSettingsView: React.FC<ApiSettingsViewProps> = ({
 
   const handleTest = async (id: ProviderId) => {
     setTestingId(id);
+    setLoadErrors((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
     let overridePatch: Partial<ProviderConfig> | undefined;
     if (providers[id].requiresKey && draftKeys[id]?.trim()) {
       const applied = await handleSaveKey(id);
@@ -127,10 +146,13 @@ export const ApiSettingsView: React.FC<ApiSettingsViewProps> = ({
       }
     }
     if (!mountedRef.current) return;
-    const status = await onTestProvider(id, overridePatch);
+    const result = await onTestProvider(id, overridePatch);
     if (!mountedRef.current) return;
     setTestingId(null);
-    setTestResults((prev) => ({ ...prev, [id]: status }));
+    setTestResults((prev) => ({ ...prev, [id]: result.status }));
+    if (result.status !== 'ok' && result.message) {
+      setLoadErrors((prev) => ({ ...prev, [id]: result.message! }));
+    }
     if (testTimerRef.current !== null) {
       window.clearTimeout(testTimerRef.current);
     }
@@ -209,9 +231,7 @@ export const ApiSettingsView: React.FC<ApiSettingsViewProps> = ({
                     id={`base-url-${id}`}
                     type="url"
                     value={provider.baseUrl}
-                    onChange={(e) =>
-                      onUpdateProvider(id, { baseUrl: e.target.value })
-                    }
+                    readOnly
                     className="w-full px-3 py-2 rounded-xl bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)] transition-colors"
                   />
                 </div>
@@ -252,7 +272,9 @@ export const ApiSettingsView: React.FC<ApiSettingsViewProps> = ({
                         readOnly={!provider.requiresKey}
                         placeholder={
                           provider.requiresKey
-                            ? provider.maskedKey || 'Paste provider API key'
+                            ? provider.hasKey
+                              ? 'Key saved in vault (paste to replace)'
+                              : 'Paste provider API key'
                             : ''
                         }
                         onChange={(e) => {

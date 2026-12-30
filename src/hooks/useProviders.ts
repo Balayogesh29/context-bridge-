@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import * as api from '../api';
 import { ApiTestStatus, ProviderConfig, ProviderId } from '../types';
 
@@ -7,28 +7,48 @@ export function useProviders() {
     ProviderId,
     ProviderConfig
   > | null>(null);
+  const [providersError, setProvidersError] = useState<string | null>(null);
   const [apiKeysDialogOpen, setApiKeysDialogOpen] = useState(false);
   const [apiKeyDialogProvider, setApiKeyDialogProvider] =
     useState<ProviderId>('nvidia');
 
   const requestControllersRef = useRef<Set<AbortController>>(new Set());
 
-  useEffect(() => {
-    const controller = new AbortController();
+  const fetchProviders = useCallback((signal?: AbortSignal) => {
+    setProvidersError(null);
     api
-      .getProviders(controller.signal)
+      .getProviders(signal)
       .then((loaded) => {
-        if (!controller.signal.aborted) setProviders(loaded);
+        if (!signal?.aborted) {
+          setProviders(loaded);
+          setProvidersError(null);
+        }
       })
       .catch((err) => {
-        if (!api.isAbortError(err)) throw err;
+        if (!api.isAbortError(err) && !signal?.aborted) {
+          setProvidersError(
+            err instanceof Error
+              ? err.message
+              : 'Could not reach the backend server.'
+          );
+        }
       });
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchProviders(controller.signal);
     return () => {
       controller.abort();
       requestControllersRef.current.forEach((c) => c.abort());
       requestControllersRef.current.clear();
     };
-  }, []);
+  }, [fetchProviders]);
+
+  const reloadProviders = () => {
+    const controller = trackController();
+    fetchProviders(controller.signal);
+  };
 
   const trackController = (): AbortController => {
     const controller = new AbortController();
@@ -91,22 +111,40 @@ export function useProviders() {
   const handleTestProvider = async (
     id: ProviderId,
     overridePatch?: Partial<ProviderConfig>
-  ): Promise<ApiTestStatus> => {
-    if (!providers) return 'network-timeout';
+  ): Promise<{ status: ApiTestStatus; message?: string }> => {
+    if (!providers) {
+      return { status: 'network-timeout', message: 'Providers not loaded.' };
+    }
     const p = overridePatch
       ? { ...providers[id], ...overridePatch }
       : providers[id];
     const controller = trackController();
     try {
-      const status = await api.testProviderConnection(id, p, controller.signal);
-      if (controller.signal.aborted) return 'network-timeout';
-      if (status === 'ok' && p.requiresKey) {
-        void handleUpdateProvider(id, { status: 'connected' });
+      const result = await api.testProviderConnection(
+        id,
+        p,
+        controller.signal
+      );
+      if (controller.signal.aborted) {
+        return { status: 'network-timeout' };
       }
-      return status;
+      if (result.status === 'ok' && p.requiresKey) {
+        setProviders((prev) =>
+          prev
+            ? { ...prev, [id]: { ...prev[id], status: 'connected' } }
+            : prev
+        );
+      }
+      return result;
     } catch (err) {
-      if (api.isAbortError(err)) return 'network-timeout';
-      return 'network-timeout';
+      if (api.isAbortError(err)) {
+        return { status: 'network-timeout' };
+      }
+      return {
+        status: 'network-timeout',
+        message:
+          err instanceof Error ? err.message : 'Connection test failed.',
+      };
     } finally {
       releaseController(controller);
     }
@@ -114,6 +152,8 @@ export function useProviders() {
 
   return {
     providers,
+    providersError,
+    reloadProviders,
     apiKeysDialogOpen,
     setApiKeysDialogOpen,
     apiKeyDialogProvider,
